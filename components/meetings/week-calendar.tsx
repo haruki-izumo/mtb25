@@ -4,10 +4,18 @@ import { useMemo, useState } from "react";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { Check, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ROUND_TYPE_CONFIG, roundEventStyle } from "@/lib/rounds";
+import {
+  PHONE_CALL_DIRECTION_LABELS,
+  ROUND_TYPE_CONFIG,
+  roundEventStyle,
+} from "@/lib/rounds";
 import { countryFlag, DEFAULT_TIMEZONE, formatTimezoneLabel } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
-import type { RoundOutcome, RoundType } from "@prisma/client";
+import type {
+  PhoneCallDirection,
+  RoundOutcome,
+  RoundType,
+} from "@prisma/client";
 
 type MeetingRound = {
   id: string;
@@ -17,6 +25,7 @@ type MeetingRound = {
   endAt: string;
   interviewerName: string;
   meetingLink: string | null;
+  phoneCallDirection: PhoneCallDirection | null;
   companyName: string;
   jobTitle: string;
   status: string;
@@ -418,6 +427,14 @@ export function WeekCalendar({
                   >
                     Join link
                   </a>
+                </dd>
+              </div>
+            ) : null}
+            {selected.phoneCallDirection ? (
+              <div>
+                <dt className="text-xs uppercase text-slate-400">Phone call</dt>
+                <dd>
+                  {PHONE_CALL_DIRECTION_LABELS[selected.phoneCallDirection]}
                 </dd>
               </div>
             ) : null}

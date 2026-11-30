@@ -11,11 +11,21 @@ import {
   updateRound,
 } from "@/app/actions/interviews";
 import { getStatusConfig, STATUS_CONFIG } from "@/lib/status";
-import { ROUND_OUTCOME_CONFIG, ROUND_TYPE_CONFIG } from "@/lib/rounds";
+import {
+  PHONE_CALL_DIRECTION_LABELS,
+  ROUND_OUTCOME_CONFIG,
+  ROUND_TYPE_CONFIG,
+} from "@/lib/rounds";
+import { PhoneCallDirectionField } from "@/components/booking/phone-call-direction-field";
 import { BOOKING_DURATIONS, type BookingDuration } from "@/lib/availability";
 import { countryFlag, DEFAULT_TIMEZONE } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
-import type { ProcessStatus, RoundOutcome, RoundType } from "@prisma/client";
+import type {
+  PhoneCallDirection,
+  ProcessStatus,
+  RoundOutcome,
+  RoundType,
+} from "@prisma/client";
 
 type Round = {
   id: string;
@@ -27,6 +37,7 @@ type Round = {
   clientInterviewerName: string;
   clientInterviewerAbout: string | null;
   meetingLink: string | null;
+  phoneCallDirection: PhoneCallDirection | null;
   outcome: RoundOutcome;
   rating: number | null;
   feedback: string | null;
@@ -223,6 +234,9 @@ export function ProcessCard({
               <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                 <TypeIcon className="size-3.5" style={{ color: type.color }} />
                 {type.label}
+                {round.phoneCallDirection
+                  ? ` · ${PHONE_CALL_DIRECTION_LABELS[round.phoneCallDirection]}`
+                  : ""}
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 {formatInTimeZone(
@@ -320,6 +334,8 @@ function AddRoundDialog({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [type, setType] = useState<RoundType>("TECH");
+  const [phoneCallDirection, setPhoneCallDirection] =
+    useState<PhoneCallDirection>("INCOMING");
   const [duration, setDuration] = useState<BookingDuration>(60);
   const [localStart, setLocalStart] = useState("");
   const [interviewerName, setInterviewerName] = useState("");
@@ -347,6 +363,11 @@ function AddRoundDialog({
               ))}
             </select>
           </label>
+          <PhoneCallDirectionField
+            type={type}
+            value={phoneCallDirection}
+            onChange={setPhoneCallDirection}
+          />
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
               Start (local)
@@ -474,6 +495,8 @@ function AddRoundDialog({
                   clientInterviewerName: clientInterviewerName.trim(),
                   clientInterviewerAbout: clientInterviewerAbout.trim(),
                   meetingLink: meetingLink.trim(),
+                  phoneCallDirection:
+                    type === "PHONE_CALL" ? phoneCallDirection : undefined,
                   overrideAvailability,
                 });
                 if (!result.ok) {

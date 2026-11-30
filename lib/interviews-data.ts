@@ -211,6 +211,7 @@ export async function getInterviewProcesses(
         clientInterviewerName: r.clientInterviewerName,
         clientInterviewerAbout: r.clientInterviewerAbout,
         meetingLink: r.meetingLink,
+        phoneCallDirection: r.phoneCallDirection,
         outcome: r.outcome,
         rating: r.rating,
         feedback: r.feedback,

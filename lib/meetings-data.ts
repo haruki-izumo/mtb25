@@ -118,6 +118,7 @@ export async function getMeetingsWeek(params: {
       endAt: r.endAt.toISOString(),
       interviewerName: r.interviewerName,
       meetingLink: r.meetingLink,
+      phoneCallDirection: r.phoneCallDirection,
       companyName: r.process.companyName,
       jobTitle: r.process.jobTitle,
       status: r.process.status,

@@ -65,6 +65,7 @@ const bookSchema = z.object({
     "PHONE_CALL",
     "OTHER",
   ]),
+  phoneCallDirection: z.enum(["INCOMING", "OUTGOING"]).optional(),
   interviewerName: z.string().max(200).optional(),
   clientInterviewerName: z.string().min(1, "Client interviewer name is required").max(200),
   clientInterviewerAbout: z
@@ -260,6 +261,10 @@ export async function bookRound(input: BookRoundInput): Promise<BookRoundResult>
           clientInterviewerName: data.clientInterviewerName.trim(),
           clientInterviewerAbout: data.clientInterviewerAbout.trim(),
           meetingLink: data.meetingLink || null,
+          phoneCallDirection:
+            data.type === "PHONE_CALL"
+              ? (data.phoneCallDirection ?? "INCOMING")
+              : null,
           bookedById: owner.id,
           outcome: "PENDING",
         },

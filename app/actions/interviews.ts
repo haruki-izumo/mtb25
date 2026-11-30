@@ -71,6 +71,7 @@ const addRoundSchema = z.object({
     "PHONE_CALL",
     "OTHER",
   ]),
+  phoneCallDirection: z.enum(["INCOMING", "OUTGOING"]).optional(),
   interviewerName: z.string().min(1).max(200),
   clientInterviewerName: z
     .string()
@@ -292,6 +293,10 @@ export async function addRoundToProcess(
           clientInterviewerName: data.clientInterviewerName.trim(),
           clientInterviewerAbout: data.clientInterviewerAbout.trim(),
           meetingLink: data.meetingLink || null,
+          phoneCallDirection:
+            data.type === "PHONE_CALL"
+              ? (data.phoneCallDirection ?? "INCOMING")
+              : null,
           bookedById: session.user.id,
           outcome: "PENDING",
         },

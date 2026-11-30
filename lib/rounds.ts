@@ -12,7 +12,11 @@ import {
   XCircle,
   Ban,
 } from "lucide-react";
-import type { RoundOutcome, RoundType } from "@prisma/client";
+import type {
+  PhoneCallDirection,
+  RoundOutcome,
+  RoundType,
+} from "@prisma/client";
 
 export const ROUND_TYPE_CONFIG: Record<
   RoundType,
@@ -26,6 +30,11 @@ export const ROUND_TYPE_CONFIG: Record<
   FINAL: { label: "Final", icon: CheckCircle2, color: "#16a34a" },
   PHONE_CALL: { label: "Phone call", icon: Phone, color: "#0d9488" },
   OTHER: { label: "Other", icon: HelpCircle, color: "#6b7280" },
+};
+
+export const PHONE_CALL_DIRECTION_LABELS: Record<PhoneCallDirection, string> = {
+  INCOMING: "Incoming",
+  OUTGOING: "Outgoing",
 };
 
 export const ROUND_OUTCOME_CONFIG: Record<

@@ -44,6 +44,11 @@ enum RoundType {
   OTHER
 }
 
+enum PhoneCallDirection {
+  INCOMING
+  OUTGOING
+}
+
 enum RoundOutcome {
   PENDING
   PASSED
@@ -265,6 +270,8 @@ model Round {
   clientInterviewerName  String       @default("")
   clientInterviewerAbout String?
   meetingLink            String?
+  /// Only set for PHONE_CALL rounds
+  phoneCallDirection     PhoneCallDirection?
   bookedById             String
   outcome                RoundOutcome @default(PENDING)
   rating                 Int?

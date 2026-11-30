@@ -18,7 +18,8 @@ import {
 } from "@/lib/availability";
 import { isJobDescriptionFile } from "@/lib/job-description";
 import { ROUND_TYPE_CONFIG } from "@/lib/rounds";
-import type { RoundType } from "@prisma/client";
+import type { PhoneCallDirection, RoundType } from "@prisma/client";
+import { PhoneCallDirectionField } from "./phone-call-direction-field";
 
 type ProfileOption = {
   id: string;
@@ -56,6 +57,8 @@ export function CreateInterviewDialog({
   const [clientInterviewerAbout, setClientInterviewerAbout] = useState("");
   const [startAt, setStartAt] = useState("");
   const [type, setType] = useState<RoundType>("TECH");
+  const [phoneCallDirection, setPhoneCallDirection] =
+    useState<PhoneCallDirection>("INCOMING");
   const [meetingLink, setMeetingLink] = useState("");
   const [overrideAvailability, setOverrideAvailability] = useState(false);
   const [processes, setProcesses] = useState<ProcessOption[]>([]);
@@ -78,6 +81,7 @@ export function CreateInterviewDialog({
     setError(null);
     setOverrideAvailability(false);
     setMeetingLink("");
+    setPhoneCallDirection("INCOMING");
     setClientInterviewerName("");
     setClientInterviewerAbout("");
     setCompanyName("");
@@ -322,6 +326,12 @@ export function CreateInterviewDialog({
             </select>
           </label>
 
+          <PhoneCallDirectionField
+            type={type}
+            value={phoneCallDirection}
+            onChange={setPhoneCallDirection}
+          />
+
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
               Meeting link (optional)
@@ -548,6 +558,8 @@ export function CreateInterviewDialog({
                   clientInterviewerName: clientInterviewerName.trim(),
                   clientInterviewerAbout: clientInterviewerAbout.trim(),
                   meetingLink: meetingLink.trim(),
+                  phoneCallDirection:
+                    type === "PHONE_CALL" ? phoneCallDirection : undefined,
                   overrideAvailability,
                 });
                 if (!result.ok) {
