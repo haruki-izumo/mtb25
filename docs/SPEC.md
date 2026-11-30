@@ -47,7 +47,7 @@ status pipeline until it ends in an offer or is closed.
 - InterviewProcess: id, profileId, companyName, jobTitle, jobUrl?, ownerMemberId,
   status (enum below), note (text), createdAt, updatedAt
 - Round: id, processId, roundNumber, type (HR_RECRUITER|TECH|ASSESSMENT|SYSTEM_DESIGN|
-  BEHAVIORAL|FINAL|OTHER), startAt (UTC), endAt (UTC), interviewerName, meetingLink?,
+  BEHAVIORAL|FINAL|PHONE_CALL|OTHER), startAt (UTC), endAt (UTC), interviewerName, meetingLink?,
   bookedById (User), outcome (PENDING|PASSED|FAILED|RESCHEDULED|CANCELED|NO_SHOW),
   rating Int? (1-5), feedback text?, createdAt
 - Announcement: id, title, body, createdAt (for "Team updates" panel)

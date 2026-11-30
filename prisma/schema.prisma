@@ -40,6 +40,7 @@ enum RoundType {
   SYSTEM_DESIGN
   BEHAVIORAL
   FINAL
+  PHONE_CALL
   OTHER
 }
 

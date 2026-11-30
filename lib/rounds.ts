@@ -6,6 +6,7 @@ import {
   Code2,
   HelpCircle,
   Layers,
+  Phone,
   RefreshCw,
   UserRound,
   XCircle,
@@ -23,6 +24,7 @@ export const ROUND_TYPE_CONFIG: Record<
   SYSTEM_DESIGN: { label: "System design", icon: Layers, color: "#ca8a04" },
   BEHAVIORAL: { label: "Behavioral", icon: Brain, color: "#db2777" },
   FINAL: { label: "Final", icon: CheckCircle2, color: "#16a34a" },
+  PHONE_CALL: { label: "Phone call", icon: Phone, color: "#0d9488" },
   OTHER: { label: "Other", icon: HelpCircle, color: "#6b7280" },
 };
 

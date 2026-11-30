@@ -62,6 +62,7 @@ const bookSchema = z.object({
     "SYSTEM_DESIGN",
     "BEHAVIORAL",
     "FINAL",
+    "PHONE_CALL",
     "OTHER",
   ]),
   interviewerName: z.string().max(200).optional(),

@@ -201,6 +201,7 @@ export function WeekCalendar({
             "SYSTEM_DESIGN",
             "BEHAVIORAL",
             "FINAL",
+            "PHONE_CALL",
           ] as RoundType[]
         ).map((type) => {
           const active = (searchParams.get("types") || "")

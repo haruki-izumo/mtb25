@@ -119,6 +119,7 @@ export function InterviewToolbar({
           <option value="SYSTEM_DESIGN">System design</option>
           <option value="BEHAVIORAL">Behavioral</option>
           <option value="FINAL">Final</option>
+          <option value="PHONE_CALL">Phone call</option>
           <option value="OTHER">Other</option>
         </select>
       </div>

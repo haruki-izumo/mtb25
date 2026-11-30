@@ -68,6 +68,7 @@ const addRoundSchema = z.object({
     "SYSTEM_DESIGN",
     "BEHAVIORAL",
     "FINAL",
+    "PHONE_CALL",
     "OTHER",
   ]),
   interviewerName: z.string().min(1).max(200),
