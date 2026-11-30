@@ -272,6 +272,8 @@ model Round {
   meetingLink            String?
   /// Only set for PHONE_CALL rounds
   phoneCallDirection     PhoneCallDirection?
+  /// Number to dial — only set for OUTGOING phone call rounds
+  phoneNumber            String?
   bookedById             String
   outcome                RoundOutcome @default(PENDING)
   rating                 Int?

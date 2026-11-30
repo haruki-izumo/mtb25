@@ -119,6 +119,7 @@ export async function getMeetingsWeek(params: {
       interviewerName: r.interviewerName,
       meetingLink: r.meetingLink,
       phoneCallDirection: r.phoneCallDirection,
+      phoneNumber: r.phoneNumber,
       companyName: r.process.companyName,
       jobTitle: r.process.jobTitle,
       status: r.process.status,

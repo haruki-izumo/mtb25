@@ -48,7 +48,8 @@ status pipeline until it ends in an offer or is closed.
   status (enum below), note (text), createdAt, updatedAt
 - Round: id, processId, roundNumber, type (HR_RECRUITER|TECH|ASSESSMENT|SYSTEM_DESIGN|
   BEHAVIORAL|FINAL|PHONE_CALL|OTHER), startAt (UTC), endAt (UTC), interviewerName, meetingLink?,
-  phoneCallDirection? (INCOMING|OUTGOING, PHONE_CALL rounds only),
+  phoneCallDirection? (INCOMING|OUTGOING, PHONE_CALL rounds only; PHONE_CALL rounds have no
+  meetingLink), phoneNumber? (OUTGOING phone calls only),
   bookedById (User), outcome (PENDING|PASSED|FAILED|RESCHEDULED|CANCELED|NO_SHOW),
   rating Int? (1-5), feedback text?, createdAt
 - Announcement: id, title, body, createdAt (for "Team updates" panel)

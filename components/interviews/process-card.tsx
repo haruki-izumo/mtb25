@@ -336,6 +336,7 @@ function AddRoundDialog({
   const [type, setType] = useState<RoundType>("TECH");
   const [phoneCallDirection, setPhoneCallDirection] =
     useState<PhoneCallDirection>("INCOMING");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [duration, setDuration] = useState<BookingDuration>(60);
   const [localStart, setLocalStart] = useState("");
   const [interviewerName, setInterviewerName] = useState("");
@@ -367,6 +368,8 @@ function AddRoundDialog({
             type={type}
             value={phoneCallDirection}
             onChange={setPhoneCallDirection}
+            phoneNumber={phoneNumber}
+            onPhoneNumberChange={setPhoneNumber}
           />
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
@@ -432,17 +435,19 @@ function AddRoundDialog({
               required
             />
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">
-              Meeting link
-            </span>
-            <input
-              value={meetingLink}
-              onChange={(e) => setMeetingLink(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 px-3"
-              placeholder="https://…"
-            />
-          </label>
+          {type === "PHONE_CALL" ? null : (
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">
+                Meeting link
+              </span>
+              <input
+                value={meetingLink}
+                onChange={(e) => setMeetingLink(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 px-3"
+                placeholder="https://…"
+              />
+            </label>
+          )}
           {isAdmin ? (
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -494,9 +499,13 @@ function AddRoundDialog({
                   interviewerName: interviewerName.trim(),
                   clientInterviewerName: clientInterviewerName.trim(),
                   clientInterviewerAbout: clientInterviewerAbout.trim(),
-                  meetingLink: meetingLink.trim(),
+                  meetingLink: type === "PHONE_CALL" ? "" : meetingLink.trim(),
                   phoneCallDirection:
                     type === "PHONE_CALL" ? phoneCallDirection : undefined,
+                  phoneNumber:
+                    type === "PHONE_CALL" && phoneCallDirection === "OUTGOING"
+                      ? phoneNumber.trim()
+                      : undefined,
                   overrideAvailability,
                 });
                 if (!result.ok) {

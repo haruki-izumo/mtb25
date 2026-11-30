@@ -59,6 +59,7 @@ export function CreateInterviewDialog({
   const [type, setType] = useState<RoundType>("TECH");
   const [phoneCallDirection, setPhoneCallDirection] =
     useState<PhoneCallDirection>("INCOMING");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [meetingLink, setMeetingLink] = useState("");
   const [overrideAvailability, setOverrideAvailability] = useState(false);
   const [processes, setProcesses] = useState<ProcessOption[]>([]);
@@ -82,6 +83,7 @@ export function CreateInterviewDialog({
     setOverrideAvailability(false);
     setMeetingLink("");
     setPhoneCallDirection("INCOMING");
+    setPhoneNumber("");
     setClientInterviewerName("");
     setClientInterviewerAbout("");
     setCompanyName("");
@@ -330,19 +332,23 @@ export function CreateInterviewDialog({
             type={type}
             value={phoneCallDirection}
             onChange={setPhoneCallDirection}
+            phoneNumber={phoneNumber}
+            onPhoneNumberChange={setPhoneNumber}
           />
 
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">
-              Meeting link (optional)
-            </span>
-            <input
-              value={meetingLink}
-              onChange={(e) => setMeetingLink(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 px-3"
-              placeholder="https://…"
-            />
-          </label>
+          {type === "PHONE_CALL" ? null : (
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">
+                Meeting link (optional)
+              </span>
+              <input
+                value={meetingLink}
+                onChange={(e) => setMeetingLink(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 px-3"
+                placeholder="https://…"
+              />
+            </label>
+          )}
 
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
             <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
@@ -557,9 +563,13 @@ export function CreateInterviewDialog({
                   interviewerName,
                   clientInterviewerName: clientInterviewerName.trim(),
                   clientInterviewerAbout: clientInterviewerAbout.trim(),
-                  meetingLink: meetingLink.trim(),
+                  meetingLink: type === "PHONE_CALL" ? "" : meetingLink.trim(),
                   phoneCallDirection:
                     type === "PHONE_CALL" ? phoneCallDirection : undefined,
+                  phoneNumber:
+                    type === "PHONE_CALL" && phoneCallDirection === "OUTGOING"
+                      ? phoneNumber.trim()
+                      : undefined,
                   overrideAvailability,
                 });
                 if (!result.ok) {

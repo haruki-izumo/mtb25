@@ -26,6 +26,7 @@ type MeetingRound = {
   interviewerName: string;
   meetingLink: string | null;
   phoneCallDirection: PhoneCallDirection | null;
+  phoneNumber: string | null;
   companyName: string;
   jobTitle: string;
   status: string;
@@ -435,6 +436,21 @@ export function WeekCalendar({
                 <dt className="text-xs uppercase text-slate-400">Phone call</dt>
                 <dd>
                   {PHONE_CALL_DIRECTION_LABELS[selected.phoneCallDirection]}
+                </dd>
+              </div>
+            ) : null}
+            {selected.phoneNumber ? (
+              <div>
+                <dt className="text-xs uppercase text-slate-400">
+                  Phone number
+                </dt>
+                <dd>
+                  <a
+                    href={`tel:${selected.phoneNumber}`}
+                    className="text-blue-600 underline"
+                  >
+                    {selected.phoneNumber}
+                  </a>
                 </dd>
               </div>
             ) : null}
