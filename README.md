@@ -131,7 +131,7 @@ Without `AUTH_SECRET`, Auth.js fails at runtime with `MissingSecret`.
 | Build Command | `npm install && npx prisma migrate deploy && npm run build` |
 | Start Command | `npm run start` |
 
-`npm run build` runs `prisma generate` before `next build` so TypeScript sees the current schema. `prisma migrate deploy` applies migrations to the Render database.
+`npm run build` runs `prisma generate` before `next build` so TypeScript sees the current schema. `npm run start` runs `prisma migrate deploy` before `next start`, so a deploy applies pending migrations (including `Round.phoneCallDirection`) against the runtime `DATABASE_URL` even if the build command skips migrate. Keep migrate in the build command too so a failed migration fails the deploy before the new server replaces the old one.
 
 **Seed demo users (one-time)**
 
