@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
 import {
   addRoundToProcess,
@@ -10,6 +10,7 @@ import {
   updateProcessNote,
   updateProcessStatus,
   updateRound,
+  updateRoundTimes,
 } from "@/app/actions/interviews";
 import {
   extractJobDescriptionFile,
@@ -334,6 +335,7 @@ export function ProcessCard({
       {editingDetails ? (
         <EditProcessDialog
           process={process}
+          timeZone={timeZone}
           onClose={() => setEditingDetails(false)}
         />
       ) : null}
@@ -355,11 +357,15 @@ const INPUT_CLASS =
 const FILE_INPUT_CLASS =
   "block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-800";
 
+const LOCAL_INPUT_FORMAT = "yyyy-MM-dd'T'HH:mm";
+
 function EditProcessDialog({
   process,
+  timeZone,
   onClose,
 }: {
   process: ProcessCardData;
+  timeZone: string;
   onClose: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -374,6 +380,18 @@ function EditProcessDialog({
     process.resumeFileUrl ?? "",
   );
   const [resumeFileName, setResumeFileName] = useState<string | null>(null);
+  // Round times are edited as wall-clock time in the viewer's timezone.
+  const [roundTimes, setRoundTimes] = useState(() =>
+    process.rounds.map((r) => ({
+      roundId: r.id,
+      roundNumber: r.roundNumber,
+      type: r.type,
+      start: formatInTimeZone(new Date(r.startAt), timeZone, LOCAL_INPUT_FORMAT),
+      duration: Math.round(
+        (new Date(r.endAt).getTime() - new Date(r.startAt).getTime()) / 60000,
+      ),
+    })),
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
@@ -503,6 +521,50 @@ function EditProcessDialog({
             />
           </div>
 
+          {roundTimes.length > 0 ? (
+            <div className="space-y-1.5 text-sm">
+              <span className="block font-medium text-slate-700">
+                Round times{" "}
+                <span className="font-normal text-slate-400">({timeZone})</span>
+              </span>
+              {roundTimes.map((rt, i) => {
+                const durations = (BOOKING_DURATIONS as readonly number[]).includes(
+                  rt.duration,
+                )
+                  ? BOOKING_DURATIONS
+                  : [...BOOKING_DURATIONS, rt.duration].sort((a, b) => a - b);
+                const update = (patch: Partial<typeof rt>) =>
+                  setRoundTimes((prev) =>
+                    prev.map((p, j) => (j === i ? { ...p, ...patch } : p)),
+                  );
+                return (
+                  <div key={rt.roundId} className="flex items-center gap-2">
+                    <span className="w-24 shrink-0 truncate text-xs text-slate-500">
+                      {rt.roundNumber}. {ROUND_TYPE_CONFIG[rt.type].label}
+                    </span>
+                    <input
+                      type="datetime-local"
+                      value={rt.start}
+                      onChange={(e) => update({ start: e.target.value })}
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm"
+                    />
+                    <select
+                      value={rt.duration}
+                      onChange={(e) => update({ duration: Number(e.target.value) })}
+                      className="h-10 w-24 shrink-0 rounded-xl border border-slate-200 px-2 text-sm"
+                    >
+                      {durations.map((d) => (
+                        <option key={d} value={d}>
+                          {d} min
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           {error ? (
             <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
               {error}
@@ -528,7 +590,27 @@ function EditProcessDialog({
                 setError("Company and job title are required");
                 return;
               }
+              if (roundTimes.some((rt) => !rt.start)) {
+                setError("Every round needs a start time");
+                return;
+              }
+              const rounds = roundTimes.map((rt) => {
+                const start = fromZonedTime(rt.start, timeZone);
+                return {
+                  roundId: rt.roundId,
+                  startAt: start.toISOString(),
+                  endAt: new Date(start.getTime() + rt.duration * 60000).toISOString(),
+                };
+              });
               startTransition(async () => {
+                const timesResult = await updateRoundTimes({
+                  processId: process.id,
+                  rounds,
+                });
+                if (!timesResult.ok) {
+                  setError(timesResult.error);
+                  return;
+                }
                 const result = await updateProcessDetails({
                   processId: process.id,
                   companyName,
