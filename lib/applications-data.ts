@@ -39,7 +39,12 @@ export function parseApplicationDateRange(
 }
 
 function safePdfUrl(url: string | null): string | null {
-  if (!url || !url.startsWith("/uploads/applications/")) return null;
+  if (
+    !url ||
+    !(url.startsWith("/files/") || url.startsWith("/uploads/applications/"))
+  ) {
+    return null;
+  }
   return url;
 }
 

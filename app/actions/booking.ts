@@ -46,7 +46,9 @@ const bookSchema = z.object({
         .min(1, "Resume is required")
         .refine(
           (v) =>
-            v.startsWith("/uploads/resumes/") || /^https?:\/\//i.test(v),
+            v.startsWith("/files/") ||
+            v.startsWith("/uploads/resumes/") ||
+            /^https?:\/\//i.test(v),
           "Upload a resume or provide a resume URL",
         ),
     })

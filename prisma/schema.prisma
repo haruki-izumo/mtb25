@@ -490,3 +490,14 @@ model ProjectCodeCounter {
   year  Int @id
   lastN Int @default(0)
 }
+
+/// Uploaded / generated files (resumes, application PDFs, project files).
+/// Kept in Postgres because the app server disk is wiped on every deploy.
+model StoredFile {
+  id          String   @id @default(cuid())
+  fileName    String
+  contentType String
+  size        Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+}

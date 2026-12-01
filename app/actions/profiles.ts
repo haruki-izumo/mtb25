@@ -1,11 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { unlink } from "fs/promises";
-import path from "path";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { deleteStoredFileByUrl } from "@/lib/file-storage";
 import {
   requireSession,
   requireRole,
@@ -104,9 +103,8 @@ function emptyToNull(value: string | undefined) {
 }
 
 async function tryRemoveLocalUpload(url: string | null | undefined) {
-  if (!url || !url.startsWith("/uploads/")) return;
   try {
-    await unlink(path.join(process.cwd(), "public", url.replace(/^\//, "")));
+    await deleteStoredFileByUrl(url);
   } catch {
     /* best-effort — missing file is fine */
   }

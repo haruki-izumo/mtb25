@@ -1,7 +1,6 @@
-import { mkdir, writeFile, readFile } from "fs/promises";
-import path from "path";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { readStoredFileByUrl, saveStoredFile } from "@/lib/file-storage";
 import {
   buildPromptText,
   extractJsonObject,
@@ -16,28 +15,21 @@ import { getPromptProfileForUser } from "@/lib/rb5/profile-adapter";
 import { chatCompletion } from "@/lib/rb5/gemini";
 
 async function savePdfBase64(fileName: string, base64: string) {
-  const dir = path.join(process.cwd(), "public", "uploads", "applications");
-  await mkdir(dir, { recursive: true });
-  const safe = fileName.replace(/[^a-zA-Z0-9._-]+/g, "_");
-  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const out = `${stamp}-${safe}`;
-  await writeFile(path.join(dir, out), Buffer.from(base64, "base64"));
-  return `/uploads/applications/${out}`;
+  return saveStoredFile({
+    fileName,
+    contentType: "application/pdf",
+    data: Buffer.from(base64, "base64"),
+  });
 }
 
 export async function fileToBase64Payload(url: string | null | undefined) {
-  if (!url) return null;
-  if (url.startsWith("/uploads/")) {
-    const full = path.join(process.cwd(), "public", url.replace(/^\//, ""));
-    const buf = await readFile(full);
-    const name = path.basename(full);
-    return {
-      name,
-      type: "application/pdf",
-      file: buf.toString("base64"),
-    };
-  }
-  return null;
+  const stored = await readStoredFileByUrl(url);
+  if (!stored) return null;
+  return {
+    name: stored.fileName,
+    type: stored.contentType,
+    file: stored.data.toString("base64"),
+  };
 }
 
 export async function composeResumePrompt(params: {

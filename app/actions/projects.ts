@@ -1,11 +1,10 @@
 "use server";
 
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth-helpers";
+import { saveStoredFile } from "@/lib/file-storage";
 import { canManageProfiles } from "@/lib/roles";
 import {
   changeStatusSchema,
@@ -368,18 +367,11 @@ export async function uploadProjectAttachment(formData: FormData) {
       return { ok: false as const, error: "File must be 12 MB or smaller" };
     }
 
-    const ext = path.extname(file.name) || "";
-    const base =
-      file.name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "file";
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const fileName = `${stamp}-${base}${ext ? "" : ""}`;
-    const dir = path.join(process.cwd(), "public", "uploads", "projects");
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-      path.join(dir, fileName),
-      Buffer.from(await file.arrayBuffer()),
-    );
-    const url = `/uploads/projects/${fileName}`;
+    const url = await saveStoredFile({
+      fileName: file.name,
+      contentType: file.type,
+      data: Buffer.from(await file.arrayBuffer()),
+    });
 
     await prisma.projectAttachment.create({
       data: {

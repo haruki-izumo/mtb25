@@ -1,9 +1,9 @@
 "use server";
 
-import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth-helpers";
+import { FILE_URL_PREFIX, saveStoredFile } from "@/lib/file-storage";
 import {
   extractTextFromPdfBuffer,
   isPdfJobDescriptionFile,
@@ -24,7 +24,7 @@ function safeFileName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
 }
 
-/** Save a resume file under public/uploads/resumes and return its public URL. */
+/** Save a resume file in the database and return the URL it is served at. */
 export async function uploadResumeFile(
   formData: FormData,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
@@ -46,14 +46,13 @@ export async function uploadResumeFile(
 
     const ext = path.extname(file.name) || ".pdf";
     const base = safeFileName(path.basename(file.name, ext)) || "resume";
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const fileName = `${stamp}-${base}${ext}`;
-    const dir = path.join(process.cwd(), "public", "uploads", "resumes");
-    await mkdir(dir, { recursive: true });
-    const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(path.join(dir, fileName), buffer);
+    const url = await saveStoredFile({
+      fileName: `${base}${ext}`,
+      contentType: file.type || "application/pdf",
+      data: Buffer.from(await file.arrayBuffer()),
+    });
 
-    return { ok: true, url: `/uploads/resumes/${fileName}` };
+    return { ok: true, url };
   } catch (err) {
     if (
       err &&
@@ -76,7 +75,10 @@ export async function assertResumeUrl(url: string) {
     .string()
     .min(1)
     .refine(
-      (v) => v.startsWith("/uploads/resumes/") || /^https?:\/\//i.test(v),
+      (v) =>
+        v.startsWith(FILE_URL_PREFIX) ||
+        v.startsWith("/uploads/resumes/") ||
+        /^https?:\/\//i.test(v),
       "Invalid resume URL",
     )
     .parse(url);
