@@ -204,7 +204,7 @@ export function ProjectForm({
             className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
           />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Project type">
             <select
               value={values.projectTypeId}
@@ -233,7 +233,7 @@ export function ProjectForm({
             </select>
           </Field>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Industry">
             <select
               value={values.industry}
@@ -286,7 +286,7 @@ export function ProjectForm({
             </button>
           </div>
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Country" required>
             <select
               required
@@ -312,7 +312,7 @@ export function ProjectForm({
       </Section>
 
       <Section title="Financials">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Budget" required>
             <input
               type="number"
@@ -358,7 +358,7 @@ export function ProjectForm({
       </Section>
 
       <Section title="Timeline">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Date secured" required>
             <input
               type="date"

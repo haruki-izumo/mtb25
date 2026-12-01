@@ -77,7 +77,7 @@ export default async function HomePage() {
       }
     >
       <div className="mx-auto max-w-6xl space-y-5">
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <LiveClock timeZone={timeZone} />
           <CountdownCard
             nextRound={data.nextRound}
@@ -110,7 +110,7 @@ export default async function HomePage() {
           })}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {[
             { label: "Next step", value: data.stats.nextStepCount, color: "border-l-amber-400" },
             { label: "Follow-up", value: data.stats.followUpCount, color: "border-l-yellow-400" },
@@ -131,7 +131,7 @@ export default async function HomePage() {
           ))}
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h3 className="text-sm font-semibold text-slate-900">
               This week vs previous

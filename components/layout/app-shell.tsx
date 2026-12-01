@@ -12,7 +12,7 @@ export async function AppShell({
 }) {
   const session = await requireSession();
   return (
-    <div className="min-h-screen bg-slate-100">
+    <div className="min-h-screen overflow-x-clip bg-slate-100">
       <IconRail role={session.user.role} />
       <div className="pb-16 md:pb-0 md:pl-20">
         <div className="flex min-h-screen flex-col lg:flex-row">

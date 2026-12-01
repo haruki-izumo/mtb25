@@ -189,10 +189,10 @@ export function ProjectDetailView({
         </p>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <Card title="Overview">
-            <dl className="grid gap-3 sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Item label="Client">
                 {countryFlag(project.client.country)} {project.client.name}
               </Item>
@@ -262,7 +262,7 @@ export function ProjectDetailView({
           </Card>
 
           <Card title="Timeline">
-            <dl className="grid gap-3 sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Item label="Date secured">
                 {formatDateKey(project.dateSecured)}
               </Item>

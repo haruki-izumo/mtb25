@@ -142,7 +142,7 @@ export function ProcessCard({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 pl-13 min-[700px]:w-auto min-[700px]:pl-0">
           {process.daysUntil != null && process.daysUntil >= 0 ? (
             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
               in {process.daysUntil} day{process.daysUntil === 1 ? "" : "s"}

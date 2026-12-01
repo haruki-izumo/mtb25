@@ -290,7 +290,7 @@ export function ProfilesView({
             No profiles found.
           </div>
         ) : view === "grid" ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {profiles.map((p) => (
               <Link
                 key={p.id}
@@ -795,7 +795,7 @@ function ProfileFormDialog({
           </p>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Code</span>
             <input
@@ -847,7 +847,7 @@ function ProfileFormDialog({
           />
         </label>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Phone</span>
             <input
@@ -876,7 +876,7 @@ function ProfileFormDialog({
           />
         </label>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Country</span>
             <CountrySelect
@@ -903,7 +903,7 @@ function ProfileFormDialog({
           </label>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
               LinkedIn URL
@@ -1223,7 +1223,7 @@ function ExperienceEditor({
               />
             </label>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1 block font-medium text-slate-700">
                   Start
@@ -1526,7 +1526,7 @@ function EducationEditor({
               />
             </label>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1 block font-medium text-slate-700">
                   Start
