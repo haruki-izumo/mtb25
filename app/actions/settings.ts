@@ -1,30 +1,43 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth-helpers";
+import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 
-const TIMEZONE_COOKIE = "im_timezone";
-
+/** The signed-in user's account timezone (User.timezone). */
 export async function getPreferredTimezone(): Promise<string> {
-  const jar = await cookies();
-  return jar.get(TIMEZONE_COOKIE)?.value || "America/New_York";
+  const session = await requireSession();
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { timezone: true },
+  });
+  return user?.timezone || DEFAULT_TIMEZONE;
 }
 
 export async function updateTimezone(timezone: string) {
-  z.string().min(1).parse(timezone);
-  await requireSession();
-  const jar = await cookies();
-  jar.set(TIMEZONE_COOKIE, timezone, {
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365,
+  const parsed = z
+    .string()
+    .min(1)
+    .refine(isValidTimeZone, "Invalid timezone")
+    .parse(timezone);
+  const session = await requireSession();
+  await prisma.user.update({
+    where: { id: session.user.id },
+    data: { timezone: parsed },
   });
-  revalidatePath("/settings");
-  revalidatePath("/meetings");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
+}
+
+function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function changePassword(input: {

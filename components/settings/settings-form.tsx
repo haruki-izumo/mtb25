@@ -3,16 +3,9 @@
 import { useState, useTransition } from "react";
 import { changePassword, updateTimezone } from "@/app/actions/settings";
 import { signOut } from "next-auth/react";
+import { TIMEZONE_OPTIONS } from "@/lib/timezone";
 
-const TIMEZONES = [
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Toronto",
-  "Europe/London",
-  "UTC",
-];
+const TIMEZONES: readonly string[] = TIMEZONE_OPTIONS;
 
 export function SettingsForm({
   email,
@@ -40,7 +33,8 @@ export function SettingsForm({
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-slate-900">Timezone</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Used for calendar and home displays.
+          Your account timezone. Used for Home, Meetings, Interviews and
+          Applications.
         </p>
         <div className="mt-3 flex gap-2">
           <select
@@ -48,7 +42,7 @@ export function SettingsForm({
             onChange={(e) => setTz(e.target.value)}
             className="h-10 flex-1 rounded-xl border border-slate-200 px-3 text-sm"
           >
-            {TIMEZONES.map((t) => (
+            {(TIMEZONES.includes(tz) ? TIMEZONES : [tz, ...TIMEZONES]).map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
@@ -60,9 +54,14 @@ export function SettingsForm({
             className="h-10 rounded-xl bg-blue-600 px-4 text-sm font-medium text-white"
             onClick={() => {
               setMessage(null);
+              setError(null);
               startTransition(async () => {
-                await updateTimezone(tz);
-                setMessage("Timezone saved");
+                try {
+                  await updateTimezone(tz);
+                  setMessage("Timezone saved");
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed");
+                }
               });
             }}
           >

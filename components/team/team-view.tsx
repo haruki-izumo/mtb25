@@ -10,7 +10,7 @@ import {
   updateMember,
 } from "@/app/actions/team";
 import { AVATAR_COLORS } from "@/lib/team";
-import { countryFlag } from "@/lib/timezone";
+import { countryFlag, TIMEZONE_OPTIONS } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import type { Role } from "@prisma/client";
 import { ROLE_LABELS } from "@/lib/roles";
@@ -402,13 +402,11 @@ function MemberFormDialog({
               onChange={(e) => setTimezone(e.target.value)}
               className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
             >
-              <option value="America/New_York">America/New_York</option>
-              <option value="America/Chicago">America/Chicago</option>
-              <option value="America/Denver">America/Denver</option>
-              <option value="America/Los_Angeles">America/Los_Angeles</option>
-              <option value="America/Toronto">America/Toronto</option>
-              <option value="Europe/London">Europe/London</option>
-              <option value="UTC">UTC</option>
+              {TIMEZONE_OPTIONS.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
             </select>
           </label>
         )}

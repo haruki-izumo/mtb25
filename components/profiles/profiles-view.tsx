@@ -22,18 +22,10 @@ import {
   updateProfileExperience,
 } from "@/app/actions/profiles";
 import { CountrySelect } from "@/components/profiles/country-select";
-import { countryFlag, DEFAULT_TIMEZONE } from "@/lib/timezone";
+import { countryFlag, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
-const PROFILE_TIMEZONES = [
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Toronto",
-  "Europe/London",
-  "UTC",
-] as const;
+const PROFILE_TIMEZONES = TIMEZONE_OPTIONS;
 
 const PROFILE_COUNTRIES = [
   { code: "AU", label: "Australia" },

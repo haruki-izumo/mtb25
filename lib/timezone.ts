@@ -2,6 +2,17 @@ import { formatInTimeZone } from "date-fns-tz";
 
 export const DEFAULT_TIMEZONE = "America/New_York";
 
+/** Timezone choices shared by Settings, My Team and Profiles. */
+export const TIMEZONE_OPTIONS = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "Europe/London",
+  "UTC",
+] as const;
+
 const LABEL_OVERRIDES: Record<string, string> = {
   "America/New_York": "Eastern",
   "America/Chicago": "Central",

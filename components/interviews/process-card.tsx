@@ -69,10 +69,12 @@ export function ProcessCard({
   process,
   isAdmin = false,
   readOnly = false,
+  timeZone = DEFAULT_TIMEZONE,
 }: {
   process: ProcessCardData;
   isAdmin?: boolean;
   readOnly?: boolean;
+  timeZone?: string;
 }) {
   const config = getStatusConfig(process.status);
   const Icon = config.icon;
@@ -105,7 +107,7 @@ export function ProcessCard({
             {countryFlag(process.profile.country)} {process.profile.code}.
             {process.profile.displayName} · {process.roundCount} rounds
             {process.nextRoundAt
-              ? ` · Next: ${formatInTimeZone(new Date(process.nextRoundAt), DEFAULT_TIMEZONE, "MMM d, h:mm a")}`
+              ? ` · Next: ${formatInTimeZone(new Date(process.nextRoundAt), timeZone, "MMM d, h:mm a")}`
               : ""}
           </p>
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
@@ -241,13 +243,13 @@ export function ProcessCard({
               <p className="mt-1 text-xs text-slate-500">
                 {formatInTimeZone(
                   new Date(round.startAt),
-                  DEFAULT_TIMEZONE,
+                  timeZone,
                   "MMM d · h:mm a",
                 )}
                 {" – "}
                 {formatInTimeZone(
                   new Date(round.endAt),
-                  DEFAULT_TIMEZONE,
+                  timeZone,
                   "h:mm a",
                 )}
               </p>

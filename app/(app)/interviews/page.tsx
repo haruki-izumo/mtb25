@@ -15,6 +15,7 @@ import {
 } from "@/lib/interviews-data";
 import type { StatusGroupId } from "@/lib/status";
 import { countryFlag } from "@/lib/timezone";
+import { getPreferredTimezone } from "@/app/actions/settings";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -29,6 +30,7 @@ export default async function InterviewsPage({
 }) {
   const session = await requireSession();
   const sp = await searchParams;
+  const timeZone = await getPreferredTimezone();
 
   const filters: InterviewFilters = {
     group: (first(sp.group) as StatusGroupId) || "ALL",
@@ -100,6 +102,7 @@ export default async function InterviewsPage({
                 process={process}
                 isAdmin={session.user.role === "ADMIN"}
                 readOnly={session.user.role === "INTERVIEWER"}
+                timeZone={timeZone}
               />
             ))}
           </div>

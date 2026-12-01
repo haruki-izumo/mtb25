@@ -15,7 +15,7 @@ import { LiveClock } from "@/components/home/live-clock";
 import { CountdownCard } from "@/components/home/countdown-card";
 import { requireSession } from "@/lib/auth-helpers";
 import { getHomeDashboardData } from "@/lib/home-data";
-import { DEFAULT_TIMEZONE } from "@/lib/timezone";
+import { getPreferredTimezone } from "@/app/actions/settings";
 import { cn } from "@/lib/utils";
 
 const QUICK_LINKS = [
@@ -35,7 +35,7 @@ function DeltaArrow({ value }: { value: number | null }) {
 
 export default async function HomePage() {
   const session = await requireSession();
-  const timeZone = DEFAULT_TIMEZONE;
+  const timeZone = await getPreferredTimezone();
   const data = await getHomeDashboardData(
     session.user.id,
     session.user.role,
