@@ -38,9 +38,6 @@ type Grid = { open: Iso[]; blocked: Iso[]; booked: Iso[] };
 
 type CellState = "open" | "blocked" | "booked" | "empty";
 
-/** Hours always shown; the range grows to fit availability outside it. */
-const DEFAULT_FIRST_HOUR = 8;
-const DEFAULT_LAST_HOUR = 19;
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 type RuleRow = {
@@ -166,8 +163,6 @@ export function AvailabilityView({
     ) => list.some((iv) => iv.start < end && iv.end > start);
 
     const map = new Map<string, CellState>();
-    let first = DEFAULT_FIRST_HOUR;
-    let last = DEFAULT_LAST_HOUR;
     for (const day of days) {
       for (let hour = 0; hour < 24; hour++) {
         const start = localMinutesToUtc(day.dateKey, hour * 60, tz).getTime();
@@ -180,15 +175,11 @@ export function AvailabilityView({
               ? "open"
               : "empty";
         map.set(`${day.dateKey}-${hour}`, state);
-        if (state === "open" || state === "booked") {
-          first = Math.min(first, hour);
-          last = Math.max(last, hour);
-        }
       }
     }
     return {
       cellMap: map,
-      hours: Array.from({ length: last - first + 1 }, (_, i) => first + i),
+      hours: Array.from({ length: 24 }, (_, i) => i),
     };
   }, [days, grid, tz]);
 
