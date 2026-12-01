@@ -8,6 +8,9 @@ import {
   rangesOverlap,
   zonedDateKey,
   zonedWeekday,
+  utcRangeToLocalSegments,
+  weekStartKeyOf,
+  addDaysToKey,
 } from "./availability";
 
 describe("calendarDateKey", () => {
@@ -219,5 +222,39 @@ describe("formatAvailabilityText", () => {
     });
     expect(text).toContain("Mon Sep 23: 10:00am–3:00pm EST");
     expect(text).toContain("Tue Sep 24: unavailable");
+  });
+});
+
+describe("utcRangeToLocalSegments", () => {
+  it("maps a range into the target zone wall clock", () => {
+    // 4am-6am New York (EST) on Jan 15 = 9am-11am London (GMT)
+    const segs = utcRangeToLocalSegments(
+      new Date("2024-01-15T09:00:00Z"),
+      new Date("2024-01-15T11:00:00Z"),
+      "Europe/London",
+    );
+    expect(segs).toEqual([
+      { dateKey: "2024-01-15", startMinute: 540, endMinute: 660 },
+    ]);
+  });
+
+  it("splits a range that crosses the target zone midnight", () => {
+    // 6pm-9pm New York (EST) = 11pm-2am London
+    const segs = utcRangeToLocalSegments(
+      new Date("2024-01-15T23:00:00Z"),
+      new Date("2024-01-16T02:00:00Z"),
+      "Europe/London",
+    );
+    expect(segs).toEqual([
+      { dateKey: "2024-01-15", startMinute: 1380, endMinute: 1440 },
+      { dateKey: "2024-01-16", startMinute: 0, endMinute: 120 },
+    ]);
+  });
+});
+
+describe("week keys", () => {
+  it("finds the Sunday of a week and shifts keys across months", () => {
+    expect(weekStartKeyOf("2026-12-02")).toBe("2026-11-29");
+    expect(addDaysToKey("2026-11-29", 7)).toBe("2026-12-06");
   });
 });

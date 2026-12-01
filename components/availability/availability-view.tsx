@@ -1,8 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { addWeeks, format, subWeeks } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
+import {
+  addDaysToKey,
+  localDayEndUtc,
+  localMinutesToUtc,
+  utcRangeToLocalSegments,
+} from "@/lib/availability";
 import { ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -23,22 +29,18 @@ import { BookingDialog } from "@/components/booking/booking-dialog";
 import { countryFlag, formatTimezoneLabel } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
-type DayBlock = {
-  dateKey: string;
-  dateIso: string;
-  weekday: number;
-  open: { startAt: string; endAt: string }[];
-  blocked: {
-    date: string;
-    startMinute: number | null;
-    endMinute: number | null;
-    type: "BLOCK" | "OPEN";
-  }[];
-  booked: { startAt: string; endAt: string }[];
-  bookedCount: number;
-};
+type Iso = { startAt: string; endAt: string };
 
-const HOURS = Array.from({ length: 12 }, (_, i) => i + 8);
+/** A column in the grid: a calendar day in the viewer's timezone. */
+type DayColumn = { dateKey: string; weekday: number };
+
+type Grid = { open: Iso[]; blocked: Iso[]; booked: Iso[] };
+
+type CellState = "open" | "blocked" | "booked" | "empty";
+
+/** Hours always shown; the range grows to fit availability outside it. */
+const DEFAULT_FIRST_HOUR = 8;
+const DEFAULT_LAST_HOUR = 19;
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 type RuleRow = {
@@ -53,8 +55,10 @@ export function AvailabilityView({
   profiles,
   profile,
   interviewer,
-  weekStartIso,
+  viewerTimeZone,
+  weekStartKey,
   days,
+  grid,
   textSummary,
   isAdmin = false,
   readOnly = false,
@@ -84,8 +88,12 @@ export function AvailabilityView({
     timezone: string;
     rules: RuleRow[];
   } | null;
-  weekStartIso: string | null;
-  days: DayBlock[];
+  /** The signed-in user's timezone — the grid is drawn in this zone. */
+  viewerTimeZone: string;
+  /** Viewer-local Sunday of the shown week (YYYY-MM-DD). */
+  weekStartKey: string | null;
+  days: DayColumn[];
+  grid: Grid;
   textSummary: string;
   isAdmin?: boolean;
   readOnly?: boolean;
@@ -93,8 +101,10 @@ export function AvailabilityView({
   allowBooking?: boolean;
 }) {
   const isInterviewerMode = mode === "interviewer";
+  /** Timezone the subject's rules/overrides are stored in. */
   const subjectTimezone =
-    (isInterviewerMode ? interviewer?.timezone : profile?.timezone) || "UTC";
+    (isInterviewerMode ? interviewer?.timezone : profile?.timezone) ||
+    viewerTimeZone;
   const subjectRules: RuleRow[] = isInterviewerMode
     ? (interviewer?.rules ?? [])
     : (profile?.rules ?? []);
@@ -127,7 +137,8 @@ export function AvailabilityView({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const weekStart = weekStartIso ? new Date(weekStartIso) : new Date();
+  const tz = viewerTimeZone;
+  const weekKey = weekStartKey ?? days[0]?.dateKey ?? null;
 
   function navigate(next: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -138,41 +149,83 @@ export function AvailabilityView({
     router.push(`/availability?${params.toString()}`);
   }
 
-  const cellMap = useMemo(() => {
-    const tz = subjectTimezone;
-    const map = new Map<string, "open" | "blocked" | "booked" | "empty">();
+  // Each cell is one hour of wall-clock time in the viewer's timezone.
+  const { cellMap, hours } = useMemo(() => {
+    const toMs = (list: Iso[]) =>
+      list.map((iv) => ({
+        start: new Date(iv.startAt).getTime(),
+        end: new Date(iv.endAt).getTime(),
+      }));
+    const open = toMs(grid.open);
+    const blocked = toMs(grid.blocked);
+    const booked = toMs(grid.booked);
+    const overlaps = (
+      list: { start: number; end: number }[],
+      start: number,
+      end: number,
+    ) => list.some((iv) => iv.start < end && iv.end > start);
 
-    function hourCovered(
-      intervals: { startAt: string; endAt: string }[],
-      hour: number,
-    ) {
-      return intervals.some((iv) => {
-        const startH = Number(formatInTimeZone(new Date(iv.startAt), tz, "H"));
-        const endH = Number(formatInTimeZone(new Date(iv.endAt), tz, "H"));
-        const endM = Number(formatInTimeZone(new Date(iv.endAt), tz, "m"));
-        const endExclusive = endM === 0 ? endH : endH + 1;
-        return startH <= hour && hour < endExclusive;
-      });
-    }
-
+    const map = new Map<string, CellState>();
+    let first = DEFAULT_FIRST_HOUR;
+    let last = DEFAULT_LAST_HOUR;
     for (const day of days) {
-      for (const hour of HOURS) {
-        const key = `${day.dateKey}-${hour}`;
-        if (
-          day.blocked.some((b) => b.startMinute == null && b.endMinute == null)
-        ) {
-          map.set(key, "blocked");
-        } else if (hourCovered(day.booked, hour)) {
-          map.set(key, "booked");
-        } else if (hourCovered(day.open, hour)) {
-          map.set(key, "open");
-        } else {
-          map.set(key, "empty");
+      for (let hour = 0; hour < 24; hour++) {
+        const start = localMinutesToUtc(day.dateKey, hour * 60, tz).getTime();
+        const end = localMinutesToUtc(day.dateKey, hour * 60 + 60, tz).getTime();
+        const state: CellState = overlaps(blocked, start, end)
+          ? "blocked"
+          : overlaps(booked, start, end)
+            ? "booked"
+            : overlaps(open, start, end)
+              ? "open"
+              : "empty";
+        map.set(`${day.dateKey}-${hour}`, state);
+        if (state === "open" || state === "booked") {
+          first = Math.min(first, hour);
+          last = Math.max(last, hour);
         }
       }
     }
-    return map;
-  }, [days, subjectTimezone]);
+    return {
+      cellMap: map,
+      hours: Array.from({ length: last - first + 1 }, (_, i) => first + i),
+    };
+  }, [days, grid, tz]);
+
+  /** Open intervals clipped to one viewer-local day (for the booking dialog). */
+  function openIntervalsForDay(dateKey: string): Iso[] {
+    const dayStart = localMinutesToUtc(dateKey, 0, tz).getTime();
+    const dayEnd = localDayEndUtc(dateKey, tz).getTime();
+    return grid.open.flatMap((iv) => {
+      const s = Math.max(new Date(iv.startAt).getTime(), dayStart);
+      const e = Math.min(new Date(iv.endAt).getTime(), dayEnd);
+      return e > s
+        ? [{ startAt: new Date(s).toISOString(), endAt: new Date(e).toISOString() }]
+        : [];
+    });
+  }
+
+  const showSubjectZone =
+    !!(isInterviewerMode ? interviewer : profile) &&
+    formatTimezoneLabel(subjectTimezone) !== formatTimezoneLabel(tz);
+  const subjectZoneName = isInterviewerMode
+    ? "interviewer"
+    : profile
+      ? `${profile.code}.${profile.displayName}`
+      : "profile";
+
+  /** A rule (subject-local) shown in the viewer's timezone for this week. */
+  function ruleInViewerTime(rule: RuleRow, sundayKey: string) {
+    const dateKey = addDaysToKey(sundayKey, rule.weekday);
+    const start = localMinutesToUtc(dateKey, rule.startMinute, subjectTimezone);
+    const end = localMinutesToUtc(dateKey, rule.endMinute, subjectTimezone);
+    const fmt = (d: Date, withDay: boolean) =>
+      formatInTimeZone(d, tz, withDay ? "EEE h:mma" : "h:mma").toLowerCase();
+    const sameDay =
+      formatInTimeZone(start, tz, "yyyy-MM-dd") ===
+      formatInTimeZone(end, tz, "yyyy-MM-dd");
+    return `${fmt(start, true).replace(/^\w/, (c) => c.toUpperCase())} – ${fmt(end, !sameDay).replace(/^\w/, (c) => c.toUpperCase())}`;
+  }
 
   if (isInterviewerMode && !interviewer) {
     return (
@@ -195,7 +248,7 @@ export function AvailabilityView({
     );
   }
 
-  function finishDrag(bookingDay?: DayBlock, shiftKey = false) {
+  function finishDrag(bookingDay?: DayColumn, shiftKey = false) {
     if (!drag || !canMutate) return;
     const current = drag;
     const startHour = Math.min(current.startHour, current.endHour);
@@ -215,42 +268,34 @@ export function AvailabilityView({
       setBooking({
         dateKey,
         hour: current.startHour,
-        open: bookingDay.open,
+        open: openIntervalsForDay(bookingDay.dateKey),
       });
       return;
     }
 
+    // The drag is in the viewer's time; overrides are stored in the subject's
+    // local time, so convert (a range may span two of the subject's days).
+    const segments = utcRangeToLocalSegments(
+      localMinutesToUtc(dateKey, startHour * 60, tz),
+      localMinutesToUtc(dateKey, endHour * 60, tz),
+      subjectTimezone,
+    );
+
     setError(null);
     startTransition(async () => {
       try {
-        if (current.mode === "close") {
-          if (isInterviewerMode && interviewer) {
-            await addInterviewerBlockOverride({
-              dateKey,
-              startMinute: startHour * 60,
-              endMinute: endHour * 60,
-            });
+        for (const seg of segments) {
+          if (current.mode === "close") {
+            if (isInterviewerMode && interviewer) {
+              await addInterviewerBlockOverride(seg);
+            } else if (profile) {
+              await addBlockOverride({ profileId: profile.id, ...seg });
+            }
+          } else if (isInterviewerMode && interviewer) {
+            await addInterviewerOpenOverride(seg);
           } else if (profile) {
-            await addBlockOverride({
-              profileId: profile.id,
-              dateKey,
-              startMinute: startHour * 60,
-              endMinute: endHour * 60,
-            });
+            await addOpenOverride({ profileId: profile.id, ...seg });
           }
-        } else if (isInterviewerMode && interviewer) {
-          await addInterviewerOpenOverride({
-            dateKey,
-            startMinute: startHour * 60,
-            endMinute: endHour * 60,
-          });
-        } else if (profile) {
-          await addOpenOverride({
-            profileId: profile.id,
-            dateKey,
-            startMinute: startHour * 60,
-            endMinute: endHour * 60,
-          });
         }
       } catch (err) {
         setError(
@@ -272,11 +317,16 @@ export function AvailabilityView({
             {isInterviewerMode ? "My availability" : "Availability"}
           </h1>
           <p className="text-sm text-slate-500">
-            {formatTimezoneLabel(subjectTimezone)}
+            Your time: {formatTimezoneLabel(tz)}
             {isInterviewerMode && interviewer
               ? ` · ${interviewer.name}`
               : null}
           </p>
+          {showSubjectZone ? (
+            <p className="text-xs text-slate-400">
+              {subjectZoneName} is in {formatTimezoneLabel(subjectTimezone)}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasProfileChoices ? (
@@ -352,8 +402,9 @@ export function AvailabilityView({
               <button
                 type="button"
                 className="rounded-lg border border-slate-200 bg-white p-2"
+                disabled={!weekKey}
                 onClick={() =>
-                  navigate({ week: subWeeks(weekStart, 1).toISOString() })
+                  weekKey && navigate({ week: addDaysToKey(weekKey, -7) })
                 }
               >
                 <ChevronLeft className="size-4" />
@@ -361,14 +412,17 @@ export function AvailabilityView({
               <button
                 type="button"
                 className="rounded-lg border border-slate-200 bg-white p-2"
+                disabled={!weekKey}
                 onClick={() =>
-                  navigate({ week: addWeeks(weekStart, 1).toISOString() })
+                  weekKey && navigate({ week: addDaysToKey(weekKey, 7) })
                 }
               >
                 <ChevronRight className="size-4" />
               </button>
               <span className="text-sm font-medium text-slate-700">
-                Week of {format(weekStart, "MMM d, yyyy")}
+                {weekKey
+                  ? `Week of ${format(parseISO(weekKey), "MMM d, yyyy")}`
+                  : null}
               </span>
             </div>
             <p className="text-xs text-slate-500">
@@ -399,7 +453,7 @@ export function AvailabilityView({
                   </p>
                 </div>
               ))}
-              {HOURS.map((hour) => (
+              {hours.map((hour) => (
                 <div key={hour} className="contents">
                   <div className="border-b border-slate-50 py-2 pr-2 text-right text-[11px] text-slate-400">
                     {format(new Date().setHours(hour, 0, 0, 0), "h a")}
@@ -493,9 +547,15 @@ export function AvailabilityView({
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Recurring weekly rules
-            </h3>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Recurring weekly rules
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Times are in {subjectZoneName}&apos;s local time (
+                {formatTimezoneLabel(subjectTimezone)})
+              </p>
+            </div>
             {canMutate ? (
               <button
                 type="button"
@@ -530,8 +590,13 @@ export function AvailabilityView({
                     <span className="font-medium text-slate-800">
                       {DAY_NAMES[r.weekday]}
                     </span>
-                    <span className="text-slate-600">
+                    <span className="text-right text-slate-600">
                       {fmtMinute(r.startMinute)} – {fmtMinute(r.endMinute)}
+                      {showSubjectZone && weekKey ? (
+                        <span className="block text-xs text-slate-400">
+                          {ruleInViewerTime(r, weekKey)} your time
+                        </span>
+                      ) : null}
                     </span>
                     {canMutate ? (
                       <div className="flex gap-1">
@@ -583,6 +648,9 @@ export function AvailabilityView({
               <h3 className="text-lg font-semibold text-slate-900">
                 Availability (next 7 days)
               </h3>
+              <span className="text-xs text-slate-400">
+                in {formatTimezoneLabel(subjectTimezone)}
+              </span>
               <button
                 type="button"
                 onClick={() => setShowText(false)}
@@ -611,7 +679,7 @@ export function AvailabilityView({
           onClose={() => setBooking(null)}
           profileId={profile.id}
           profileLabel={`${countryFlag(profile.country)} ${profile.code}.${profile.displayName}`}
-          timeZone={profile.timezone}
+          timeZone={tz}
           dateKey={booking.dateKey}
           initialHour={booking.hour}
           openIntervals={booking.open}

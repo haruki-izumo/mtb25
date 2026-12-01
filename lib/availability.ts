@@ -264,3 +264,56 @@ export function formatAvailabilityText(params: {
 
   return lines.join("\n");
 }
+
+/** Shift a YYYY-MM-DD calendar key by `days` (pure calendar math, no timezone). */
+export function addDaysToKey(dateKey: string, days: number): string {
+  const d = new Date(`${dateKey}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Weekday 0–6 (Sun–Sat) of a YYYY-MM-DD calendar key. */
+export function weekdayOfKey(dateKey: string): number {
+  return new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
+}
+
+/** Sunday (YYYY-MM-DD) of the week containing `dateKey`. */
+export function weekStartKeyOf(dateKey: string): string {
+  return addDaysToKey(dateKey, -weekdayOfKey(dateKey));
+}
+
+/** Wall-clock minute of day (0–1439) for an instant in a timezone. */
+function zonedMinuteOfDay(date: Date, timeZone: string): number {
+  const zoned = toZonedTime(date, timeZone);
+  return zoned.getHours() * 60 + zoned.getMinutes();
+}
+
+/**
+ * Split a UTC range into per-day wall-clock segments in `timeZone`.
+ * Used to turn a range picked in the viewer's timezone into overrides stored
+ * in the profile's local time (a range may cross the profile's midnight).
+ */
+export function utcRangeToLocalSegments(
+  startAt: Date,
+  endAt: Date,
+  timeZone: string,
+): { dateKey: string; startMinute: number; endMinute: number }[] {
+  const segments: { dateKey: string; startMinute: number; endMinute: number }[] =
+    [];
+  let cursor = startAt;
+  while (cursor < endAt) {
+    const dateKey = zonedDateKey(cursor, timeZone);
+    const dayEnd = localDayEndUtc(dateKey, timeZone);
+    const segEnd = endAt < dayEnd ? endAt : dayEnd;
+    const startMinute = zonedMinuteOfDay(cursor, timeZone);
+    const endMinute =
+      segEnd.getTime() === dayEnd.getTime()
+        ? 24 * 60
+        : zonedMinuteOfDay(segEnd, timeZone);
+    if (endMinute > startMinute) {
+      segments.push({ dateKey, startMinute, endMinute });
+    }
+    cursor = segEnd;
+  }
+  return segments;
+}

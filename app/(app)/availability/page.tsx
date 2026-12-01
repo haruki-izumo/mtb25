@@ -77,8 +77,10 @@ export default async function AvailabilityPage({
           profiles={data.profiles}
           profile={data.profile}
           interviewer={null}
-          weekStartIso={data.weekStart}
+          viewerTimeZone={data.viewerTimeZone}
+          weekStartKey={data.weekStart}
           days={data.days}
+          grid={data.grid}
           textSummary={data.textSummary}
           isAdmin={session.user.role === "ADMIN"}
           allowBooking={!isInterviewer}
