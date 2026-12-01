@@ -16,6 +16,7 @@ import {
 import type { StatusGroupId } from "@/lib/status";
 import { countryFlag } from "@/lib/timezone";
 import { getPreferredTimezone } from "@/app/actions/settings";
+import { canEditProcess } from "@/lib/interview-permissions";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -103,6 +104,7 @@ export default async function InterviewsPage({
                 isAdmin={session.user.role === "ADMIN"}
                 readOnly={session.user.role === "INTERVIEWER"}
                 timeZone={timeZone}
+                canEdit={canEditProcess(session.user, process.owner.id)}
               />
             ))}
           </div>

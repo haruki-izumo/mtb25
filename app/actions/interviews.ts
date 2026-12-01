@@ -16,6 +16,9 @@ import {
   type BookingDuration,
 } from "@/lib/availability";
 import { roundHasRatingAndFeedback } from "@/lib/rounds";
+import { deleteStoredFileByUrl } from "@/lib/file-storage";
+import { canEditProcess } from "@/lib/interview-permissions";
+import { validateJobDescriptionText } from "@/lib/job-description";
 import { getStatusesInGroup } from "@/lib/status";
 
 const statusSchema = z.object({
@@ -126,6 +129,88 @@ export async function updateProcessNote(input: {
     data: { note: parsed.note || null },
   });
   revalidatePath("/interviews");
+}
+
+const processDetailsSchema = z.object({
+  processId: z.string().min(1),
+  companyName: z.string().trim().min(1, "Company is required").max(200),
+  jobTitle: z.string().trim().min(1, "Job title is required").max(200),
+  jobUrl: z
+    .string()
+    .trim()
+    .url("Job link must be a valid URL")
+    .or(z.literal("")),
+  jobDescription: z.string().max(50000),
+  resumeFileUrl: z
+    .string()
+    .trim()
+    .refine(
+      (v) =>
+        v === "" ||
+        v.startsWith("/files/") ||
+        v.startsWith("/uploads/resumes/") ||
+        /^https?:\/\//i.test(v),
+      "Invalid resume link",
+    ),
+});
+
+export type UpdateProcessDetailsResult = { ok: true } | { ok: false; error: string };
+
+export async function updateProcessDetails(
+  input: z.input<typeof processDetailsSchema>,
+): Promise<UpdateProcessDetailsResult> {
+  const parsed = processDetailsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  }
+  const data = parsed.data;
+
+  const session = await requireSession();
+  const process = await prisma.interviewProcess.findUnique({
+    where: { id: data.processId },
+    select: { id: true, profileId: true, ownerMemberId: true, resumeFileUrl: true },
+  });
+  if (!process) return { ok: false, error: "Interview not found" };
+  if (!canEditProcess(session.user, process.ownerMemberId)) {
+    return {
+      ok: false,
+      error: "Only the member who added this interview or the CEO can edit it",
+    };
+  }
+  await assertCanAccessProfile(session.user.id, session.user.role, process.profileId);
+
+  let jobDescription: string | null = null;
+  if (data.jobDescription.trim()) {
+    const checked = validateJobDescriptionText(data.jobDescription);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    jobDescription = checked.text;
+  }
+
+  const resumeFileUrl = data.resumeFileUrl || null;
+  await prisma.interviewProcess.update({
+    where: { id: process.id },
+    data: {
+      companyName: data.companyName,
+      jobTitle: data.jobTitle,
+      jobUrl: data.jobUrl || null,
+      jobDescription,
+      resumeFileUrl,
+    },
+  });
+
+  // Replaced or removed resume → drop the old stored file.
+  if (process.resumeFileUrl && process.resumeFileUrl !== resumeFileUrl) {
+    try {
+      await deleteStoredFileByUrl(process.resumeFileUrl);
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  revalidatePath("/interviews");
+  revalidatePath("/meetings");
+  revalidatePath("/");
+  return { ok: true };
 }
 
 export async function deleteProcess(processId: string) {

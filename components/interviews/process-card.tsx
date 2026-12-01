@@ -2,14 +2,20 @@
 
 import { useState, useTransition } from "react";
 import { formatInTimeZone } from "date-fns-tz";
-import { ExternalLink, FileText, Star, Trash2 } from "lucide-react";
+import { ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
 import {
   addRoundToProcess,
   deleteProcess,
+  updateProcessDetails,
   updateProcessNote,
   updateProcessStatus,
   updateRound,
 } from "@/app/actions/interviews";
+import {
+  extractJobDescriptionFile,
+  uploadResumeFile,
+} from "@/app/actions/uploads";
+import { isJobDescriptionFile } from "@/lib/job-description";
 import { getStatusConfig, STATUS_CONFIG } from "@/lib/status";
 import {
   PHONE_CALL_DIRECTION_LABELS,
@@ -70,11 +76,14 @@ export function ProcessCard({
   isAdmin = false,
   readOnly = false,
   timeZone = DEFAULT_TIMEZONE,
+  canEdit = false,
 }: {
   process: ProcessCardData;
   isAdmin?: boolean;
   readOnly?: boolean;
   timeZone?: string;
+  /** Creator of the interview or admin (CEO). */
+  canEdit?: boolean;
 }) {
   const config = getStatusConfig(process.status);
   const Icon = config.icon;
@@ -82,6 +91,7 @@ export function ProcessCard({
   const [pending, startTransition] = useTransition();
   const [editingRound, setEditingRound] = useState<Round | null>(null);
   const [addingRound, setAddingRound] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
 
   return (
     <article
@@ -170,6 +180,17 @@ export function ProcessCard({
               </option>
             ))}
           </select>
+
+          {canEdit && !readOnly ? (
+            <button
+              type="button"
+              title="Edit interview"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+              onClick={() => setEditingDetails(true)}
+            >
+              <Pencil className="size-4" />
+            </button>
+          ) : null}
 
           {readOnly ? null : (
             <button
@@ -310,6 +331,13 @@ export function ProcessCard({
         />
       ) : null}
 
+      {editingDetails ? (
+        <EditProcessDialog
+          process={process}
+          onClose={() => setEditingDetails(false)}
+        />
+      ) : null}
+
       {addingRound ? (
         <AddRoundDialog
           processId={process.id}
@@ -319,6 +347,209 @@ export function ProcessCard({
         />
       ) : null}
     </article>
+  );
+}
+
+const INPUT_CLASS =
+  "h-10 w-full rounded-xl border border-slate-200 px-3 text-sm";
+const FILE_INPUT_CLASS =
+  "block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-800";
+
+function EditProcessDialog({
+  process,
+  onClose,
+}: {
+  process: ProcessCardData;
+  onClose: () => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState(process.companyName);
+  const [jobTitle, setJobTitle] = useState(process.jobTitle);
+  const [jobUrl, setJobUrl] = useState(process.jobUrl ?? "");
+  const [jobDescription, setJobDescription] = useState(
+    process.jobDescription ?? "",
+  );
+  const [resumeFileUrl, setResumeFileUrl] = useState(
+    process.resumeFileUrl ?? "",
+  );
+  const [resumeFileName, setResumeFileName] = useState<string | null>(null);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+        <h4 className="text-lg font-semibold text-slate-900">Edit interview</h4>
+        <p className="text-sm text-slate-500">
+          {countryFlag(process.profile.country)} {process.profile.code}.
+          {process.profile.displayName}
+        </p>
+
+        <div className="mt-4 space-y-3">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Company</span>
+            <input
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Job title</span>
+            <input
+              value={jobTitle}
+              onChange={(e) => setJobTitle(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Job link</span>
+            <input
+              value={jobUrl}
+              onChange={(e) => setJobUrl(e.target.value)}
+              placeholder="https://…"
+              className={INPUT_CLASS}
+            />
+          </label>
+
+          <div className="space-y-1.5 text-sm">
+            <span className="block font-medium text-slate-700">
+              Job description
+            </span>
+            <textarea
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+              rows={6}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              placeholder="Paste the job description, or load it from a file below"
+            />
+            <input
+              type="file"
+              accept=".txt,.pdf,text/plain,application/pdf"
+              className={FILE_INPUT_CLASS}
+              onChange={(e) => {
+                const input = e.target;
+                const file = input.files?.[0];
+                if (!file) return;
+                setError(null);
+                if (!isJobDescriptionFile(file)) {
+                  setError("Job description must be a .txt or .pdf file");
+                  input.value = "";
+                  return;
+                }
+                startTransition(async () => {
+                  const fd = new FormData();
+                  fd.set("file", file);
+                  const result = await extractJobDescriptionFile(fd);
+                  if (!result.ok) {
+                    setError(result.error);
+                    input.value = "";
+                    return;
+                  }
+                  setJobDescription(result.text);
+                });
+              }}
+            />
+          </div>
+
+          <div className="space-y-1.5 text-sm">
+            <span className="block font-medium text-slate-700">Resume</span>
+            {resumeFileUrl ? (
+              <div className="flex items-center gap-2 text-xs">
+                <a
+                  href={resumeFileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                >
+                  <FileText className="size-3" />
+                  {resumeFileName ?? "Current resume"}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumeFileUrl("");
+                    setResumeFileName(null);
+                  }}
+                  className="text-slate-400 hover:text-red-600"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No resume attached</p>
+            )}
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              className={FILE_INPUT_CLASS}
+              onChange={(e) => {
+                const input = e.target;
+                const file = input.files?.[0];
+                if (!file) return;
+                setError(null);
+                startTransition(async () => {
+                  const fd = new FormData();
+                  fd.set("file", file);
+                  const result = await uploadResumeFile(fd);
+                  if (!result.ok) {
+                    setError(result.error);
+                    input.value = "";
+                    return;
+                  }
+                  setResumeFileUrl(result.url);
+                  setResumeFileName(file.name);
+                });
+              }}
+            />
+          </div>
+
+          {error ? (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+              {error}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 rounded-xl px-4 text-sm text-slate-600 hover:bg-slate-100"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            className="h-9 rounded-xl bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            onClick={() => {
+              setError(null);
+              if (!companyName.trim() || !jobTitle.trim()) {
+                setError("Company and job title are required");
+                return;
+              }
+              startTransition(async () => {
+                const result = await updateProcessDetails({
+                  processId: process.id,
+                  companyName,
+                  jobTitle,
+                  jobUrl,
+                  jobDescription,
+                  resumeFileUrl,
+                });
+                if (!result.ok) {
+                  setError(result.error);
+                  return;
+                }
+                onClose();
+              });
+            }}
+          >
+            {pending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
