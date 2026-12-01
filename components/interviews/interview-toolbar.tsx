@@ -42,7 +42,7 @@ export function InterviewToolbar({
   return (
     <div className={cn("space-y-3", pending && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1">
           {RANGES.map((r) => (
             <button
               key={r.id}

@@ -17,7 +17,7 @@ function RailButton({ item, active }: { item: NavItem; active: boolean }) {
   const content = (
     <span
       className={cn(
-        "relative flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium transition-colors",
+        "relative flex w-full flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors md:py-2",
         active
           ? "bg-white text-slate-900 shadow-sm"
           : "text-slate-500 hover:bg-white/70 hover:text-slate-800",
@@ -25,7 +25,7 @@ function RailButton({ item, active }: { item: NavItem; active: boolean }) {
       )}
     >
       <Icon className="size-5" strokeWidth={1.75} />
-      <span className="leading-none">{item.label}</span>
+      <span className="whitespace-nowrap leading-none">{item.label}</span>
       {item.badge ? (
         <span className="absolute top-1 right-1 rounded-full bg-red-500 px-1 text-[9px] font-semibold text-white">
           {item.badge}
@@ -35,11 +35,11 @@ function RailButton({ item, active }: { item: NavItem; active: boolean }) {
   );
 
   if (item.disabled) {
-    return <div className="w-full px-2">{content}</div>;
+    return <div className="w-16 shrink-0 px-1 md:w-full md:px-2">{content}</div>;
   }
 
   return (
-    <Link href={item.href} className="w-full px-2">
+    <Link href={item.href} className="w-16 shrink-0 px-1 md:w-full md:px-2">
       {content}
     </Link>
   );
@@ -61,8 +61,8 @@ export function IconRail({ role }: { role: AppRole }) {
     : SECONDARY_NAV;
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 flex w-20 flex-col bg-slate-100 py-3">
-      <nav className="flex flex-1 flex-col items-center gap-0.5 overflow-y-auto">
+    <aside className="fixed inset-x-0 bottom-0 z-40 flex h-16 flex-row items-center border-t border-slate-200 bg-slate-100 px-1 pb-[env(safe-area-inset-bottom)] md:inset-x-auto md:inset-y-0 md:left-0 md:h-auto md:w-20 md:flex-col md:items-stretch md:border-t-0 md:px-0 md:py-3 md:pb-3">
+      <nav className="flex min-w-0 flex-1 flex-row items-center gap-0.5 overflow-x-auto md:flex-col md:overflow-x-visible md:overflow-y-auto">
         {primaryNav.map((item) => (
           <RailButton
             key={item.href}
@@ -71,7 +71,7 @@ export function IconRail({ role }: { role: AppRole }) {
           />
         ))}
 
-        <div className="my-2 h-px w-10 bg-slate-300" />
+        <div className="mx-1 h-8 w-px shrink-0 bg-slate-300 md:mx-0 md:my-2 md:h-px md:w-10" />
 
         {secondaryNav.map((item) => (
           <RailButton
@@ -82,7 +82,7 @@ export function IconRail({ role }: { role: AppRole }) {
         ))}
       </nav>
 
-      <div className="mt-auto pt-2">
+      <div className="shrink-0 border-l border-slate-200 md:mt-auto md:border-l-0 md:pt-2">
         <RailButton
           item={SETTINGS_NAV}
           active={isActive(pathname, SETTINGS_NAV.href)}

@@ -66,7 +66,7 @@ export function ChangeStatusDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
       <form
-        className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);

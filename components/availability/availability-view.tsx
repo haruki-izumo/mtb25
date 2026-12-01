@@ -322,7 +322,7 @@ export function AvailabilityView({
 
       {canEdit ? (
       <>
-      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+      <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1">
         <button
           type="button"
           onClick={() => setTab("week")}
@@ -578,7 +578,7 @@ export function AvailabilityView({
 
       {showText ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-lg font-semibold text-slate-900">
                 Availability (next 7 days)
@@ -697,7 +697,7 @@ function RuleEditorDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
         <h3 className="text-lg font-semibold text-slate-900">
           {rule.id ? "Edit rule" : "Add rule"}
         </h3>

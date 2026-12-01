@@ -259,7 +259,7 @@ export function ProjectsListView({
             className="h-9 w-20 rounded-xl border border-slate-200 px-3 text-sm uppercase"
           />
         </label>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1">
           <button
             type="button"
             onClick={() => push({ view: "table" })}
@@ -322,8 +322,8 @@ export function ProjectsListView({
           }}
         />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-3 py-3">Code</th>

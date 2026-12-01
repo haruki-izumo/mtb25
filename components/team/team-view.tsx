@@ -85,8 +85,8 @@ export function TeamView({
         </p>
       ) : null}
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full text-sm">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Member</th>
@@ -350,7 +350,7 @@ function MemberFormDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
       <form
-        className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit({ name, email, role, avatarColor, timezone, password });
@@ -493,7 +493,7 @@ function AssignDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
         <h3 className="text-lg font-semibold text-slate-900">
           Assign profiles — {member.name}
         </h3>

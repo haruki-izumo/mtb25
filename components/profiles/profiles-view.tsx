@@ -234,7 +234,7 @@ export function ProfilesView({
   }
 
   return (
-    <div className={cn("flex gap-4", pending && "opacity-80")}>
+    <div className={cn("flex flex-col gap-4 xl:flex-row", pending && "opacity-80")}>
       <div className="min-w-0 flex-1 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -248,7 +248,7 @@ export function ProfilesView({
             }}
             className="h-9 min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm"
           />
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+          <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1">
             <button
               type="button"
               onClick={() => push({ view: "list" })}
@@ -336,8 +336,8 @@ export function ProfilesView({
             ))}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Name</th>
@@ -407,7 +407,7 @@ export function ProfilesView({
         )}
       </div>
 
-      <aside className="hidden w-[360px] shrink-0 xl:block">
+      <aside className={cn("order-first w-full shrink-0 xl:order-none xl:block xl:w-[360px]", !detail && "hidden")}>
         {!detail ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
             Select a profile to view details
@@ -1159,7 +1159,7 @@ function ExperienceEditor({
       {editing ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
             onSubmit={(e) => {
               e.preventDefault();
               const payload = {
@@ -1457,7 +1457,7 @@ function EducationEditor({
       {editing ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
             onSubmit={(e) => {
               e.preventDefault();
               const payload = {
@@ -1701,7 +1701,7 @@ function CertificationsEditor({
       {adding ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
             onSubmit={(e) => {
               e.preventDefault();
               setError(null);
