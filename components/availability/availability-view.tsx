@@ -136,6 +136,10 @@ export function AvailabilityView({
 
   const tz = viewerTimeZone;
   const weekKey = weekStartKey ?? days[0]?.dateKey ?? null;
+  const now = new Date();
+  const nowKey = formatInTimeZone(now, tz, "yyyy-MM-dd");
+  const nowHour = Number(formatInTimeZone(now, tz, "H"));
+  const nowMinute = Number(formatInTimeZone(now, tz, "m"));
 
   function navigate(next: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -439,7 +443,12 @@ export function AvailabilityView({
                   <p className="text-xs uppercase text-slate-400">
                     {DAY_NAMES[d.weekday]}
                   </p>
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p
+                    className={cn(
+                      "text-sm font-semibold",
+                      d.dateKey === nowKey ? "text-blue-600" : "text-slate-800",
+                    )}
+                  >
                     {Number(d.dateKey.slice(8, 10))}
                   </p>
                 </div>
@@ -457,12 +466,14 @@ export function AvailabilityView({
                       hour >= Math.min(drag.startHour, drag.endHour) &&
                       hour <= Math.max(drag.startHour, drag.endHour);
 
+                    const showNow = d.dateKey === nowKey && hour === nowHour;
+
                     return (
                       <button
                         key={`${d.dateKey}-${hour}`}
                         type="button"
                         className={cn(
-                          "h-10 border-b border-l border-slate-50",
+                          "relative h-10 border-b border-l border-slate-50",
                           state === "open" && "bg-emerald-200/80 hover:bg-emerald-300/80",
                           state === "blocked" &&
                             "bg-[repeating-linear-gradient(45deg,#e2e8f0,#e2e8f0_6px,#cbd5e1_6px,#cbd5e1_12px)]",
@@ -518,7 +529,14 @@ export function AvailabilityView({
                         onMouseUp={(e) => {
                           if (drag) finishDrag(d, e.shiftKey);
                         }}
-                      />
+                      >
+                        {showNow ? (
+                          <span
+                            className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-red-500"
+                            style={{ top: `${(nowMinute / 60) * 100}%` }}
+                          />
+                        ) : null}
+                      </button>
                     );
                   })}
                 </div>
