@@ -103,6 +103,7 @@ export default async function InterviewsPage({
                 process={process}
                 isAdmin={session.user.role === "ADMIN"}
                 readOnly={session.user.role === "INTERVIEWER"}
+                canGiveFeedback={session.user.role === "INTERVIEWER"}
                 timeZone={timeZone}
                 canEdit={canEditProcess(session.user, process.owner.id)}
               />

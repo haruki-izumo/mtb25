@@ -21,7 +21,7 @@ status pipeline until it ends in an offer or is closed.
 ## Roles
 - ADMIN: manages profiles, members, all interviews, and projects
 - MEMBER: books/edits interviews for profiles assigned to them; sees team calendar; projects
-- INTERVIEWER: read-only on Meetings, Interview, and Profile. No Projects and no My Team. Sees only profiles they are assigned to handle (`Profile.interviewerId`) and the meetings and processes tied to those profiles. On Availability, can set availability for those profiles.
+- INTERVIEWER: read-only on Meetings, Interview, and Profile, except that they can give feedback (outcome, rating, feedback text) on rounds of interviews for profiles they handle (`Profile.interviewerId`); enforced server-side. No Projects and no My Team. Sees only profiles they are assigned to handle (`Profile.interviewerId`) and the meetings and processes tied to those profiles. On Availability, can set availability for those profiles.
 - Members are assigned to profiles (many-to-many). Each profile has at most one interviewer
 
 ## Layout (match the screenshots' style)

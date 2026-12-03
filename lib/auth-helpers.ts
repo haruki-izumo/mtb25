@@ -41,6 +41,30 @@ export async function assertCanAccessProfile(
 }
 
 /**
+ * Round feedback (outcome, rating, feedback text): admins, assigned members,
+ * and the interviewer designated on the profile (`Profile.interviewerId`).
+ * Interviewers can never give feedback on other profiles' interviews.
+ */
+export async function assertCanGiveRoundFeedback(
+  userId: string,
+  role: Role,
+  profileId: string,
+): Promise<void> {
+  if (role === "INTERVIEWER") {
+    const handled = await prisma.profile.findFirst({
+      where: { id: profileId, interviewerId: userId },
+      select: { id: true },
+    });
+    if (!handled) {
+      throw new Error("Forbidden: profile is not assigned to this interviewer");
+    }
+    return;
+  }
+
+  await assertCanAccessProfile(userId, role, profileId);
+}
+
+/**
  * Availability edits: admins, assigned members, and the interviewer
  * designated on the profile (`Profile.interviewerId`).
  */

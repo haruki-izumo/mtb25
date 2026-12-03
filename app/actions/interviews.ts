@@ -5,7 +5,11 @@ import { addMinutes } from "date-fns";
 import { z } from "zod";
 import type { ProcessStatus, RoundOutcome, RoundType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireSession, assertCanAccessProfile } from "@/lib/auth-helpers";
+import {
+  requireSession,
+  assertCanAccessProfile,
+  assertCanGiveRoundFeedback,
+} from "@/lib/auth-helpers";
 import {
   BOOKING_DURATIONS,
   calendarDateKey,
@@ -334,7 +338,7 @@ export async function updateRound(input: {
     include: { process: { select: { id: true, profileId: true, status: true } } },
   });
   if (!round) throw new Error("Round not found");
-  await assertCanAccessProfile(
+  await assertCanGiveRoundFeedback(
     session.user.id,
     session.user.role,
     round.process.profileId,

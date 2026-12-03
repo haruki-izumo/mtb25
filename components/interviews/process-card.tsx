@@ -78,6 +78,7 @@ export function ProcessCard({
   readOnly = false,
   timeZone = DEFAULT_TIMEZONE,
   canEdit = false,
+  canGiveFeedback = false,
 }: {
   process: ProcessCardData;
   isAdmin?: boolean;
@@ -85,7 +86,10 @@ export function ProcessCard({
   timeZone?: string;
   /** Creator of the interview or admin (CEO). */
   canEdit?: boolean;
+  /** Read-only viewers (interviewers) may still rate and comment on rounds. */
+  canGiveFeedback?: boolean;
 }) {
+  const canOpenRound = !readOnly || canGiveFeedback;
   const config = getStatusConfig(process.status);
   const Icon = config.icon;
   const [note, setNote] = useState(process.note ?? "");
@@ -240,13 +244,13 @@ export function ProcessCard({
               key={round.id}
               type="button"
               onClick={() => {
-                if (!readOnly) setEditingRound(round);
+                if (canOpenRound) setEditingRound(round);
               }}
               className={cn(
                 "w-56 shrink-0 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-left",
-                readOnly
-                  ? "cursor-default"
-                  : "transition hover:border-slate-300 hover:bg-white",
+                canOpenRound
+                  ? "transition hover:border-slate-300 hover:bg-white"
+                  : "cursor-default",
               )}
             >
               <div className="flex items-center justify-between gap-2">
