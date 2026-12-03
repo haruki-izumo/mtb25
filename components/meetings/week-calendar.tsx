@@ -39,7 +39,7 @@ type MeetingRound = {
   owner: { id: string; name: string; avatarColor: string };
 };
 
-const HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 8–20
+const HOURS = Array.from({ length: 24 }, (_, i) => i); // 12 AM–11 PM
 
 function shiftDateKey(dateKey: string, days: number) {
   const [year, month, day] = dateKey.split("-").map(Number);
