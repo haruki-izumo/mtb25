@@ -8,6 +8,7 @@ import {
   localDayEndUtc,
   localMinutesToUtc,
   utcRangeToLocalSegments,
+  type BookedMeeting,
 } from "@/lib/availability";
 import { ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -26,6 +27,11 @@ import {
   updateInterviewerAvailabilityRule,
 } from "@/app/actions/interviewer-availability";
 import { BookingDialog } from "@/components/booking/booking-dialog";
+import {
+  PHONE_CALL_DIRECTION_LABELS,
+  ROUND_OUTCOME_CONFIG,
+  ROUND_TYPE_CONFIG,
+} from "@/lib/rounds";
 import { countryFlag, formatTimezoneLabel } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +40,38 @@ type Iso = { startAt: string; endAt: string };
 /** A column in the grid: a calendar day in the viewer's timezone. */
 type DayColumn = { dateKey: string; weekday: number };
 
-type Grid = { open: Iso[]; blocked: Iso[]; booked: Iso[] };
+type Grid = { open: Iso[]; blocked: Iso[]; booked: BookedMeeting[] };
+
+/** The slice of one hour cell a meeting occupies, as percentages of the cell. */
+type MeetingSegment = {
+  meeting: BookedMeeting;
+  topPct: number;
+  heightPct: number;
+};
+
+type MeetingHover = {
+  key: string;
+  meetings: BookedMeeting[];
+  top: number;
+  left: number;
+};
+
+const TOOLTIP_WIDTH = 288;
+const TOOLTIP_GAP = 8;
+
+function tooltipPosition(rect: DOMRect, meetingCount: number) {
+  const height = 36 + meetingCount * 96;
+  let left = rect.right + TOOLTIP_GAP;
+  if (left + TOOLTIP_WIDTH > window.innerWidth - TOOLTIP_GAP) {
+    left = rect.left - TOOLTIP_WIDTH - TOOLTIP_GAP;
+  }
+  if (left < TOOLTIP_GAP) left = TOOLTIP_GAP;
+  let top = rect.top;
+  if (top + height > window.innerHeight - TOOLTIP_GAP) {
+    top = Math.max(TOOLTIP_GAP, window.innerHeight - height - TOOLTIP_GAP);
+  }
+  return { top, left };
+}
 
 type CellState = "open" | "blocked" | "booked" | "empty";
 
@@ -133,6 +170,7 @@ export function AvailabilityView({
     endMinute: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hover, setHover] = useState<MeetingHover | null>(null);
 
   const tz = viewerTimeZone;
   const weekKey = weekStartKey ?? days[0]?.dateKey ?? null;
@@ -151,7 +189,7 @@ export function AvailabilityView({
   }
 
   // Each cell is one hour of wall-clock time in the viewer's timezone.
-  const { cellMap, hours } = useMemo(() => {
+  const { cellMap, segmentsByCell, hours } = useMemo(() => {
     const toMs = (list: Iso[]) =>
       list.map((iv) => ({
         start: new Date(iv.startAt).getTime(),
@@ -159,7 +197,13 @@ export function AvailabilityView({
       }));
     const open = toMs(grid.open);
     const blocked = toMs(grid.blocked);
-    const booked = toMs(grid.booked);
+    const booked = grid.booked
+      .map((meeting) => ({
+        meeting,
+        start: new Date(meeting.startAt).getTime(),
+        end: new Date(meeting.endAt).getTime(),
+      }))
+      .sort((a, b) => a.start - b.start);
     const overlaps = (
       list: { start: number; end: number }[],
       start: number,
@@ -167,25 +211,59 @@ export function AvailabilityView({
     ) => list.some((iv) => iv.start < end && iv.end > start);
 
     const map = new Map<string, CellState>();
+    const segments = new Map<string, MeetingSegment[]>();
     for (const day of days) {
       for (let hour = 0; hour < 24; hour++) {
         const start = localMinutesToUtc(day.dateKey, hour * 60, tz).getTime();
         const end = localMinutesToUtc(day.dateKey, hour * 60 + 60, tz).getTime();
+        const key = `${day.dateKey}-${hour}`;
+        const span = end - start;
+
+        // Each meeting covers only the minutes it overlaps within this hour.
+        const cellSegments: MeetingSegment[] = [];
+        let coveredUntil = start;
+        let coveredMs = 0;
+        for (const iv of booked) {
+          if (iv.start >= end || iv.end <= start) continue;
+          const segStart = Math.max(iv.start, start);
+          const segEnd = Math.min(iv.end, end);
+          cellSegments.push({
+            meeting: iv.meeting,
+            topPct: ((segStart - start) / span) * 100,
+            heightPct: ((segEnd - segStart) / span) * 100,
+          });
+          // Union of coverage (meetings are sorted by start).
+          const from = Math.max(segStart, coveredUntil);
+          if (segEnd > from) coveredMs += segEnd - from;
+          coveredUntil = Math.max(coveredUntil, segEnd);
+        }
+
         const state: CellState = overlaps(blocked, start, end)
           ? "blocked"
-          : overlaps(booked, start, end)
-            ? "booked"
-            : overlaps(open, start, end)
-              ? "open"
+          : overlaps(open, start, end)
+            ? "open"
+            : coveredMs >= span
+              ? "booked"
               : "empty";
-        map.set(`${day.dateKey}-${hour}`, state);
+        map.set(key, state);
+        if (cellSegments.length > 0) segments.set(key, cellSegments);
       }
     }
     return {
       cellMap: map,
+      segmentsByCell: segments,
       hours: Array.from({ length: 24 }, (_, i) => i),
     };
   }, [days, grid, tz]);
+
+  // Ignore a stale hover whose stripe is gone (e.g. the week or data changed).
+  const activeHover =
+    hover &&
+    [...segmentsByCell].some(([cellKey, segs]) =>
+      segs.some((s) => `${cellKey}-${s.meeting.id}` === hover.key),
+    )
+      ? hover
+      : null;
 
   /** Open intervals clipped to one viewer-local day (for the booking dialog). */
   function openIntervalsForDay(dateKey: string): Iso[] {
@@ -429,7 +507,10 @@ export function AvailabilityView({
             </p>
           </div>
 
-          <div className="overflow-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div
+            className="overflow-auto rounded-2xl border border-slate-200 bg-white shadow-sm"
+            onScroll={() => setHover(null)}
+          >
             <div
               className="grid min-w-[800px]"
               style={{ gridTemplateColumns: `64px repeat(7, minmax(0, 1fr))` }}
@@ -459,7 +540,9 @@ export function AvailabilityView({
                     {format(new Date().setHours(hour, 0, 0, 0), "h a")}
                   </div>
                   {days.map((d) => {
-                    const state = cellMap.get(`${d.dateKey}-${hour}`) ?? "empty";
+                    const cellKey = `${d.dateKey}-${hour}`;
+                    const state = cellMap.get(cellKey) ?? "empty";
+                    const cellSegments = segmentsByCell.get(cellKey) ?? [];
                     const inDrag =
                       drag &&
                       drag.dateKey === d.dateKey &&
@@ -470,15 +553,13 @@ export function AvailabilityView({
 
                     return (
                       <button
-                        key={`${d.dateKey}-${hour}`}
+                        key={cellKey}
                         type="button"
                         className={cn(
                           "relative h-10 border-b border-l border-slate-50",
                           state === "open" && "bg-emerald-200/80 hover:bg-emerald-300/80",
                           state === "blocked" &&
                             "bg-[repeating-linear-gradient(45deg,#e2e8f0,#e2e8f0_6px,#cbd5e1_6px,#cbd5e1_12px)]",
-                          state === "booked" &&
-                            "bg-[repeating-linear-gradient(-45deg,#e2e8f0,#e2e8f0_6px,#94a3b8_6px,#94a3b8_12px)]",
                           state === "empty" && "hover:bg-slate-50",
                           inDrag &&
                             drag.mode === "open" &&
@@ -494,7 +575,9 @@ export function AvailabilityView({
                               : "Available — drag or click to clear"
                             : state === "empty"
                               ? "Drag to add open availability"
-                              : state
+                              : state === "blocked"
+                                ? "Blocked"
+                                : undefined
                         }
                         onMouseDown={() => {
                           if (!canMutate) return;
@@ -524,12 +607,50 @@ export function AvailabilityView({
                               moved:
                                 drag.moved || hour !== drag.startHour,
                             });
+                            setHover(null);
                           }
                         }}
                         onMouseUp={(e) => {
                           if (drag) finishDrag(d, e.shiftKey);
                         }}
                       >
+                        {cellSegments.map((seg) => {
+                          const segKey = `${cellKey}-${seg.meeting.id}`;
+                          const type = ROUND_TYPE_CONFIG[seg.meeting.type];
+                          return (
+                            <span
+                              key={seg.meeting.id}
+                              role="img"
+                              aria-label={`${type.label}: ${seg.meeting.companyName}, ${seg.meeting.jobTitle}`}
+                              className={cn(
+                                "absolute inset-x-0 z-10 cursor-help bg-[repeating-linear-gradient(-45deg,#e2e8f0,#e2e8f0_6px,#94a3b8_6px,#94a3b8_12px)]",
+                                hover?.key === segKey &&
+                                  "ring-2 ring-inset ring-slate-500",
+                              )}
+                              style={{
+                                top: `${seg.topPct}%`,
+                                height: `${seg.heightPct}%`,
+                              }}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onMouseEnter={(e) => {
+                                if (drag) return;
+                                setHover({
+                                  key: segKey,
+                                  meetings: [seg.meeting],
+                                  ...tooltipPosition(
+                                    e.currentTarget.getBoundingClientRect(),
+                                    1,
+                                  ),
+                                });
+                              }}
+                              onMouseLeave={() =>
+                                setHover((current) =>
+                                  current?.key === segKey ? null : current,
+                                )
+                              }
+                            />
+                          );
+                        })}
                         {showNow ? (
                           <span
                             className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-red-500"
@@ -543,6 +664,14 @@ export function AvailabilityView({
               ))}
             </div>
           </div>
+          {activeHover && tab === "week" ? (
+            <MeetingHoverCard
+              meetings={activeHover.meetings}
+              top={activeHover.top}
+              left={activeHover.left}
+              timeZone={tz}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-4 text-xs text-slate-500">
             <span className="inline-flex items-center gap-2">
               <span className="size-3 rounded-sm bg-emerald-200" /> Available
@@ -745,6 +874,68 @@ export function AvailabilityView({
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+function MeetingHoverCard({
+  meetings,
+  top,
+  left,
+  timeZone,
+}: {
+  meetings: BookedMeeting[];
+  top: number;
+  left: number;
+  timeZone: string;
+}) {
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none fixed z-50 w-72 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-lg"
+      style={{ top, left }}
+    >
+      <ul className="divide-y divide-slate-100">
+        {meetings.map((meeting) => {
+          const start = new Date(meeting.startAt);
+          const end = new Date(meeting.endAt);
+          const sameDay =
+            formatInTimeZone(start, timeZone, "yyyy-MM-dd") ===
+            formatInTimeZone(end, timeZone, "yyyy-MM-dd");
+          const type = ROUND_TYPE_CONFIG[meeting.type];
+          const TypeIcon = type.icon;
+          const outcome = ROUND_OUTCOME_CONFIG[meeting.outcome];
+          return (
+            <li key={meeting.id} className="py-3 first:pt-0 last:pb-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <TypeIcon className="size-3.5 shrink-0" style={{ color: type.color }} />
+                <span>
+                  {type.label}
+                  {meeting.phoneCallDirection
+                    ? ` · ${PHONE_CALL_DIRECTION_LABELS[meeting.phoneCallDirection]}`
+                    : ""}
+                </span>
+                <span className="ml-auto" style={{ color: outcome.color }}>
+                  {outcome.label}
+                </span>
+              </div>
+              <p className="mt-1 text-sm font-semibold break-words text-slate-900">
+                {meeting.companyName} | {meeting.jobTitle}
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                {formatInTimeZone(start, timeZone, "EEE MMM d · h:mm a")}
+                {" – "}
+                {formatInTimeZone(end, timeZone, sameDay ? "h:mm a" : "EEE MMM d · h:mm a")}
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                {countryFlag(meeting.profileCountry)} {meeting.profileCode}.
+                {meeting.profileName}
+                {meeting.interviewerName ? ` · ${meeting.interviewerName}` : ""}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

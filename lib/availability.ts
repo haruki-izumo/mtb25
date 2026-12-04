@@ -1,3 +1,8 @@
+import type {
+  PhoneCallDirection,
+  RoundOutcome,
+  RoundType,
+} from "@prisma/client";
 import { addDays, addMinutes, format, parseISO } from "date-fns";
 import { fromZonedTime, toZonedTime } from "date-fns-tz";
 
@@ -22,6 +27,22 @@ export type AvailabilityOverrideInput = {
 export type BusyInterval = {
   startAt: Date;
   endAt: Date;
+};
+
+/** A non-canceled round drawn on the availability grid. Times are UTC ISO strings. */
+export type BookedMeeting = {
+  id: string;
+  startAt: string;
+  endAt: string;
+  type: RoundType;
+  outcome: RoundOutcome;
+  companyName: string;
+  jobTitle: string;
+  interviewerName: string;
+  phoneCallDirection: PhoneCallDirection | null;
+  profileCode: string;
+  profileName: string;
+  profileCountry: string;
 };
 
 export type UtcInterval = {

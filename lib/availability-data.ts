@@ -11,6 +11,7 @@ import {
   weekdayOfKey,
   weekStartKeyOf,
   zonedDateKey,
+  type BookedMeeting,
   type BusyInterval,
 } from "@/lib/availability";
 import { DEFAULT_TIMEZONE } from "@/lib/timezone";
@@ -28,8 +29,11 @@ export type AvailabilityGrid = {
   open: Iso[];
   /** Full-day blocks (in the subject's timezone). */
   blocked: Iso[];
-  booked: Iso[];
+  booked: BookedMeeting[];
 };
+
+type ScheduledBusy = BusyInterval &
+  Omit<BookedMeeting, "startAt" | "endAt">;
 
 const EMPTY_GRID: AvailabilityGrid = { open: [], blocked: [], booked: [] };
 
@@ -60,7 +64,7 @@ function buildWeekGrid(params: {
   timeZone: string;
   rules: RuleIn[];
   overrides: OverrideIn[];
-  busy: BusyInterval[];
+  busy: ScheduledBusy[];
 }): { days: AvailabilityDay[]; grid: AvailabilityGrid } {
   const days = Array.from({ length: 7 }, (_, i) => {
     const dateKey = addDaysToKey(params.weekStartKey, i);
@@ -110,8 +114,18 @@ function buildWeekGrid(params: {
   const booked = params.busy
     .filter((b) => b.startAt < rangeEnd && b.endAt > rangeStart)
     .map((b) => ({
+      id: b.id,
       startAt: b.startAt.toISOString(),
       endAt: b.endAt.toISOString(),
+      type: b.type,
+      outcome: b.outcome,
+      companyName: b.companyName,
+      jobTitle: b.jobTitle,
+      interviewerName: b.interviewerName,
+      phoneCallDirection: b.phoneCallDirection,
+      profileCode: b.profileCode,
+      profileName: b.profileName,
+      profileCountry: b.profileCountry,
     }));
 
   return { days, grid: { open, blocked, booked } };
@@ -157,7 +171,24 @@ export async function getInterviewerAvailabilityData(params: {
       availabilityOverrides: true,
       bookedRounds: {
         where: { outcome: { not: "CANCELED" } },
-        select: { startAt: true, endAt: true },
+        select: {
+          id: true,
+          type: true,
+          outcome: true,
+          startAt: true,
+          endAt: true,
+          interviewerName: true,
+          phoneCallDirection: true,
+          process: {
+            select: {
+              companyName: true,
+              jobTitle: true,
+              profile: {
+                select: { code: true, displayName: true, country: true },
+              },
+            },
+          },
+        },
       },
     },
   });
@@ -188,9 +219,19 @@ export async function getInterviewerAvailabilityData(params: {
     endMinute: o.endMinute,
     type: o.type as "BLOCK" | "OPEN",
   }));
-  const busy: BusyInterval[] = user.bookedRounds.map((r) => ({
+  const busy: ScheduledBusy[] = user.bookedRounds.map((r) => ({
+    id: r.id,
     startAt: r.startAt,
     endAt: r.endAt,
+    type: r.type,
+    outcome: r.outcome,
+    companyName: r.process.companyName,
+    jobTitle: r.process.jobTitle,
+    interviewerName: r.interviewerName,
+    phoneCallDirection: r.phoneCallDirection,
+    profileCode: r.process.profile.code,
+    profileName: r.process.profile.displayName,
+    profileCountry: r.process.profile.country,
   }));
 
   const { days, grid } = buildWeekGrid({
@@ -271,9 +312,19 @@ export async function getAvailabilityPageData(params: {
       interviewer: { select: { name: true } },
       processes: {
         select: {
+          companyName: true,
+          jobTitle: true,
           rounds: {
             where: { outcome: { not: "CANCELED" } },
-            select: { startAt: true, endAt: true },
+            select: {
+              id: true,
+              type: true,
+              outcome: true,
+              startAt: true,
+              endAt: true,
+              interviewerName: true,
+              phoneCallDirection: true,
+            },
           },
         },
       },
@@ -295,8 +346,21 @@ export async function getAvailabilityPageData(params: {
 
   const weekStartKey = resolveWeekStartKey(params.weekStart, viewerTimeZone);
 
-  const busy: BusyInterval[] = profile.processes.flatMap((p) =>
-    p.rounds.map((r) => ({ startAt: r.startAt, endAt: r.endAt })),
+  const busy: ScheduledBusy[] = profile.processes.flatMap((p) =>
+    p.rounds.map((r) => ({
+      id: r.id,
+      startAt: r.startAt,
+      endAt: r.endAt,
+      type: r.type,
+      outcome: r.outcome,
+      companyName: p.companyName,
+      jobTitle: p.jobTitle,
+      interviewerName: r.interviewerName,
+      phoneCallDirection: r.phoneCallDirection,
+      profileCode: profile.code,
+      profileName: profile.displayName,
+      profileCountry: profile.country,
+    })),
   );
 
   const rules = profile.availabilityRules.map((r) => ({
