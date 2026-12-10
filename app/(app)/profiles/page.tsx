@@ -3,6 +3,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ProfilesSidebar } from "@/components/profiles/profiles-sidebar";
 import { ProfilesView } from "@/components/profiles/profiles-view";
 import { requireSession } from "@/lib/auth-helpers";
+import { normalizeTemplateId, RESUME_TEMPLATES } from "@/lib/rb5/pdf";
 import {
   getProfileDetail,
   getProfilesList,
@@ -57,6 +58,7 @@ export default async function ProfilesPage({
         linkedinUrl: rawDetail.linkedinUrl,
         githubUrl: rawDetail.githubUrl,
         resumeFileUrl: rawDetail.resumeFileUrl,
+        resumeTemplateId: normalizeTemplateId(rawDetail.resumeTemplateId),
         starred: rawDetail.starred,
         experiences: rawDetail.experiences.map((e) => ({
           id: e.id,
@@ -104,6 +106,7 @@ export default async function ProfilesPage({
             counts={counts}
             selected={detailId}
             detail={detail}
+            resumeTemplates={RESUME_TEMPLATES}
             interviewers={interviewers}
             assignableMembers={assignableMembers}
             isAdmin={session.user.role === "ADMIN"}

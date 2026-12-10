@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { changePassword, updateTimezone } from "@/app/actions/settings";
 import { signOut } from "next-auth/react";
 import { TIMEZONE_OPTIONS } from "@/lib/timezone";
@@ -11,10 +11,12 @@ export function SettingsForm({
   email,
   name,
   timezone,
+  children,
 }: {
   email: string;
   name: string;
   timezone: string;
+  children?: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
   const [tz, setTz] = useState(timezone);
@@ -69,6 +71,8 @@ export function SettingsForm({
           </button>
         </div>
       </section>
+
+      {children}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-slate-900">Password</h2>

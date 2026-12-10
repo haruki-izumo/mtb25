@@ -22,6 +22,10 @@ import {
   updateProfileExperience,
 } from "@/app/actions/profiles";
 import { CountrySelect } from "@/components/profiles/country-select";
+import {
+  ResumeStylePicker,
+  type ResumeTemplate,
+} from "@/components/profiles/resume-style-picker";
 import { countryFlag, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
@@ -114,6 +118,7 @@ type Detail = {
   linkedinUrl: string | null;
   githubUrl: string | null;
   resumeFileUrl: string | null;
+  resumeTemplateId: string;
   starred: boolean;
   experiences: {
     id: string;
@@ -183,6 +188,7 @@ export function ProfilesView({
   counts,
   selected,
   detail,
+  resumeTemplates,
   interviewers = [],
   assignableMembers = [],
   isAdmin = false,
@@ -192,6 +198,7 @@ export function ProfilesView({
   counts: { all: number; starred: number; byCountry: Record<string, number> };
   selected: string | null;
   detail: Detail;
+  resumeTemplates: ResumeTemplate[];
   interviewers?: InterviewerOption[];
   assignableMembers?: MemberOption[];
   isAdmin?: boolean;
@@ -538,6 +545,14 @@ export function ProfilesView({
 
               {tab === "settings" ? (
                 <div className="space-y-3 text-sm text-slate-600">
+                  {readOnly ? null : (
+                    <ResumeStylePicker
+                      key={detail.id}
+                      profileId={detail.id}
+                      templates={resumeTemplates}
+                      currentId={detail.resumeTemplateId}
+                    />
+                  )}
                   {readOnly ? null : (
                     <ApiKeysEditor
                       profileId={detail.id}

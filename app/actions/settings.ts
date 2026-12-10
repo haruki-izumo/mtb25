@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth-helpers";
+import { assertCanAccessProfile, requireSession } from "@/lib/auth-helpers";
+import { RESUME_TEMPLATES } from "@/lib/rb5/pdf";
 import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 
 /** The signed-in user's account timezone (User.timezone). */
@@ -38,6 +39,31 @@ function isValidTimeZone(tz: string): boolean {
   } catch {
     return false;
   }
+}
+
+export async function updateResumeStyle(input: {
+  profileId: string;
+  resumeTemplateId: string;
+}) {
+  const session = await requireSession();
+  const parsed = z
+    .object({
+      profileId: z.string().min(1),
+      resumeTemplateId: z
+        .string()
+        .refine((id) => RESUME_TEMPLATES.some((t) => t.id === id)),
+    })
+    .parse(input);
+  await assertCanAccessProfile(
+    session.user.id,
+    session.user.role,
+    parsed.profileId,
+  );
+  await prisma.profile.update({
+    where: { id: parsed.profileId },
+    data: { resumeTemplateId: parsed.resumeTemplateId },
+  });
+  revalidatePath("/settings");
 }
 
 export async function changePassword(input: {
