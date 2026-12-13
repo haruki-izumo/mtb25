@@ -56,6 +56,7 @@ const PROFILE_COUNTRIES = [
   { code: "LU", label: "Luxembourg" },
   { code: "MT", label: "Malta" },
   { code: "NL", label: "Netherlands" },
+  { code: "PH", label: "Philippines" },
   { code: "PL", label: "Poland" },
   { code: "PT", label: "Portugal" },
   { code: "RO", label: "Romania" },
