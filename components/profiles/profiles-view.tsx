@@ -48,6 +48,7 @@ const PROFILE_COUNTRIES = [
   { code: "DE", label: "Germany" },
   { code: "GR", label: "Greece" },
   { code: "HU", label: "Hungary" },
+  { code: "IS", label: "Iceland" },
   { code: "IN", label: "India" },
   { code: "IE", label: "Ireland" },
   { code: "IT", label: "Italy" },

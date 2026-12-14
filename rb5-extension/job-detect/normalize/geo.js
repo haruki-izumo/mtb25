@@ -30,6 +30,7 @@
     "canada": "Canada", "australia": "Australia", "new zealand": "New Zealand",
     "india": "India", "singapore": "Singapore", "japan": "Japan", "brazil": "Brazil",
     "mexico": "Mexico", "israel": "Israel", "turkey": "Turkey", "luxembourg": "Luxembourg",
+    "iceland": "Iceland",
     // Commonly-targeted remote-hiring countries (were missing, so a
     // profile in any of these canonicalized to "" and could never be
     // matched against a posting's allow-list).
@@ -62,7 +63,7 @@
     "Italy", "Portugal", "Sweden", "Norway", "Switzerland", "Austria",
     "Belgium", "Denmark", "Finland", "Czechia", "Slovakia", "Hungary",
     "Romania", "Bulgaria", "Greece", "Croatia", "Slovenia", "Estonia",
-    "Latvia", "Lithuania", "Poland", "Ukraine", "Luxembourg",
+    "Latvia", "Lithuania", "Poland", "Ukraine", "Luxembourg", "Iceland",
   ]);
 
   // Asia / APAC countries, so "Remote (Asia)", "APAC", or an "Asia–Europe

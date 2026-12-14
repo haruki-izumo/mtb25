@@ -368,6 +368,7 @@
     "pakistan": "Pakistani", "bangladesh": "Bangladeshi", "ukraine": "Ukrainian",
     "romania": "Romanian", "sweden": "Swedish", "norway": "Norwegian",
     "denmark": "Danish", "finland": "Finnish", "switzerland": "Swiss",
+    "iceland": "Icelandic",
     "austria": "Austrian", "belgium": "Belgian", "greece": "Greek",
     "turkey": "Turkish", "united arab emirates": "Emirati", "uae": "Emirati",
     "saudi arabia": "Saudi", "colombia": "Colombian", "chile": "Chilean",
