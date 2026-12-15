@@ -113,6 +113,23 @@ describe("Applications sidebar date counts", () => {
     expect(data.profiles.map((profile) => profile.applicationCount)).toEqual([2, 0, 0]);
   });
 
+  it("fetches table fields without loading the generated résumé payload", async () => {
+    await getApplicationsPageData({ userId: "u1", role: "ADMIN" });
+
+    const args = mocks.findApplications.mock.calls[0][0];
+    expect(args).not.toHaveProperty("include");
+    expect(args.select).toMatchObject({
+      company: true,
+      jobTitle: true,
+      createdAt: true,
+      appliedAt: true,
+      resumePdfUrl: true,
+      coverPdfUrl: true,
+    });
+    expect(args.select).not.toHaveProperty("resultInfo");
+    expect(args.select).not.toHaveProperty("keyPreview");
+  });
+
   it("handles a custom range with only an end date", async () => {
     const data = await getApplicationsPageData({
       userId: "u1",
