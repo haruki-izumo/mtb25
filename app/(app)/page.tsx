@@ -39,6 +39,7 @@ export default async function HomePage() {
   const data = await getHomeDashboardData(
     session.user.id,
     session.user.role,
+    timeZone,
   );
 
   const progress =
