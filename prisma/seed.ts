@@ -10,6 +10,7 @@ import {
   startOfDay,
   subWeeks,
 } from "date-fns";
+import { assertSafeDemoSeed } from "../lib/demo-seed-safety";
 import { seedProjectWorkflow } from "../lib/projects/seed-projects";
 
 const prisma = new PrismaClient();
@@ -332,6 +333,7 @@ function utcAtLocalWeekdayHour(
 }
 
 async function main() {
+  assertSafeDemoSeed(process.env);
   console.log("Clearing existing data...");
   await prisma.round.deleteMany();
   await prisma.interviewProcess.deleteMany();
