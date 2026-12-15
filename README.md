@@ -50,18 +50,19 @@ Default connection string:
 DATABASE_URL="postgresql://interview:interview@localhost:5432/interview_manager?schema=public"
 ```
 
-### 4. Migrate and seed
+### 4. Migrate and, optionally, seed demo data
 
 ```bash
-npx prisma migrate dev --name init
-npm run db:seed
+npx prisma migrate dev
 ```
 
-Or in one step after migrations exist:
+On a **disposable local database**, run the demo seed explicitly. It deletes existing data and creates demo accounts with a shared password.
 
 ```bash
-npx prisma migrate reset
+ALLOW_DEMO_SEED=1 npm run db:seed
 ```
+
+In Windows PowerShell, use `$env:ALLOW_DEMO_SEED = "1"`, run `npm run db:seed`, and then `Remove-Item Env:ALLOW_DEMO_SEED`. Use the default local database name `interview_manager`. Do not point the command at a live database or use it through a database tunnel.
 
 ### 5. Auth secret
 
@@ -107,9 +108,9 @@ Seed includes 6 profiles (US/UK/CA), weekly availability, ~25 interview processe
 |--------|-------------|
 | `npm run dev` | Start Next.js dev server |
 | `npm run db:migrate` | Run Prisma migrations |
-| `npm run db:seed` | Seed realistic demo data |
+| `npm run db:seed` | Replace disposable local data with demo data (explicit opt-in required) |
 | `npm run db:studio` | Open Prisma Studio |
-| `npm run db:reset` | Reset DB, remigrate, and seed |
+| `npm run db:bootstrap-admin` | Create the first admin on an installation without users |
 
 ## Deploy (Render)
 
@@ -133,27 +134,21 @@ Without `AUTH_SECRET`, Auth.js fails at runtime with `MissingSecret`.
 
 `npm run build` runs `prisma generate` before `next build` so TypeScript sees the current schema. `npm run start` runs `prisma migrate deploy` before `next start`, so a deploy applies pending migrations (including `Round.phoneCallDirection`) against the runtime `DATABASE_URL` even if the build command skips migrate. Keep migrate in the build command too so a failed migration fails the deploy before the new server replaces the old one.
 
-**Seed demo users (one-time)**
+**Create the first administrator (one-time)**
 
-`migrate deploy` does **not** create accounts. Until you seed, `admin@example.com` / `password123` will fail with “Invalid email or password”.
-
-From your machine (use the Postgres **External** URL from Render):
+Do not run the demo seed or a database reset on Render. After migrations have been applied, bootstrap the first admin from the authenticated Render shell with the service’s existing `DATABASE_URL`. If accounts already exist, the command refuses to change anything.
 
 ```bash
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST/DB?sslmode=require"
-npm run db:seed
+read -r -p "Admin name: " BOOTSTRAP_ADMIN_NAME
+read -r -p "Admin email: " BOOTSTRAP_ADMIN_EMAIL
+read -r -s -p "Admin password: " BOOTSTRAP_ADMIN_PASSWORD
+printf '\n'
+export BOOTSTRAP_ADMIN_NAME BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD
+npm run db:bootstrap-admin
+unset BOOTSTRAP_ADMIN_NAME BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD
 ```
 
-Or in the Render shell for the web service (migrate first if tables are missing):
-
-```bash
-npx prisma migrate deploy
-npx prisma db seed
-```
-
-If seed fails with `The table public.Round does not exist`, migrations were never applied — run `migrate deploy` then seed again.
-
-Warning: the seed script **wipes all existing rows** then recreates demo data.
+Use a unique password of at least 16 characters and at most 72 UTF-8 bytes. Do not save bootstrap values as permanent Render environment variables. Demo credentials only work in the local demo database.
 
 ## Notes
 

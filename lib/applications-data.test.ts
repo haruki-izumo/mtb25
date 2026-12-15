@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { getApplicationsPageData } from "@/lib/applications-data";
+import { getApplicationsPageData, parseApplicationPage } from "@/lib/applications-data";
 
 const profiles = [
   {
@@ -52,7 +52,7 @@ describe("Applications sidebar date counts", () => {
     vi.setSystemTime(new Date("2026-12-15T19:00:00Z"));
     mocks.findUser.mockResolvedValue({ timezone: "America/New_York" });
     mocks.findApplications.mockResolvedValue([]);
-    mocks.countApplications.mockResolvedValue(0);
+    mocks.countApplications.mockResolvedValue(1);
     mocks.findProfiles.mockImplementation(({ select }) => {
       const relation = select._count.select.applications;
       const bounds = relation === true ? undefined : relation.where.createdAt;
@@ -128,6 +128,47 @@ describe("Applications sidebar date counts", () => {
     });
     expect(args.select).not.toHaveProperty("resultInfo");
     expect(args.select).not.toHaveProperty("keyPreview");
+  });
+
+  it.each([undefined, "", "-2", "0", "1.5", "1e2", "9007199254740992"])(
+    "rejects an invalid page number (%s)",
+    (input) => expect(parseApplicationPage(input)).toBe(1),
+  );
+
+  it("paginates the filtered list with a stable tie breaker and unchanged sidebar counts", async () => {
+    mocks.countApplications.mockResolvedValue(601);
+    const data = await getApplicationsPageData({
+      userId: "u1",
+      role: "MEMBER",
+      profileId: "p2",
+      q: "Example",
+      range: "today",
+      page: parseApplicationPage("12"),
+    });
+    expect(data).toMatchObject({ page: 12, pageCount: 13, totalCount: 601 });
+    expect(mocks.findApplications).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: 550,
+        take: 50,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        where: expect.objectContaining({ profileId: "p2", createdAt: expect.any(Object), OR: expect.any(Array) }),
+      }),
+    );
+    expect(data.profiles.map((profile) => profile.applicationCount)).toEqual([2, 0, 0]);
+  });
+
+  it("clamps an out-of-range direct URL to the last available page", async () => {
+    mocks.countApplications.mockResolvedValue(51);
+    const data = await getApplicationsPageData({ userId: "u1", role: "ADMIN", page: 10000 });
+    expect(data).toMatchObject({ page: 2, pageCount: 2 });
+    expect(mocks.findApplications).toHaveBeenCalledWith(expect.objectContaining({ skip: 50, take: 50 }));
+  });
+
+  it("skips the list query when no applications match", async () => {
+    mocks.countApplications.mockResolvedValue(0);
+    const data = await getApplicationsPageData({ userId: "u1", role: "ADMIN", page: 2 });
+    expect(data).toMatchObject({ page: 1, pageCount: 1, firstRow: 0, applications: [] });
+    expect(mocks.findApplications).not.toHaveBeenCalled();
   });
 
   it("handles a custom range with only an end date", async () => {

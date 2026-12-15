@@ -24,10 +24,11 @@ export async function assertCanAccessProfile(
   userId: string,
   role: Role,
   profileId: string,
+  db: Pick<typeof prisma, "profile"> = prisma,
 ): Promise<void> {
   if (role === "ADMIN") return;
 
-  const assignment = await prisma.profile.findFirst({
+  const assignment = await db.profile.findFirst({
     where: {
       id: profileId,
       assignedMembers: { some: { id: userId } },

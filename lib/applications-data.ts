@@ -12,7 +12,13 @@ import { prisma } from "@/lib/prisma";
 import { profileAccessWhere } from "@/lib/access";
 import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 
-const LIST_LIMIT = 500;
+const PAGE_SIZE = 50;
+
+export function parseApplicationPage(value: string | undefined): number {
+  if (!value || !/^[1-9]\d*$/.test(value)) return 1;
+  const page = Number(value);
+  return Number.isSafeInteger(page) ? page : 1;
+}
 
 export type ApplicationDateRange =
   | "all"
@@ -118,6 +124,7 @@ export async function getApplicationsPageData(params: {
   range?: ApplicationDateRange;
   from?: string;
   to?: string;
+  page?: number;
 }) {
   const access = profileAccessWhere(params.userId, params.role);
   const query = params.q?.trim() ?? "";
@@ -186,38 +193,39 @@ export async function getApplicationsPageData(params: {
       : {}),
   };
 
-  const [rows, totalCount] = await Promise.all([
-    prisma.application.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: LIST_LIMIT,
-      // The detail API loads the generated résumé and cover letter on demand.
-      // Keep those large JSON results out of the Applications list query.
-      select: {
-        id: true,
-        company: true,
-        jobTitle: true,
-        url: true,
-        status: true,
-        mode: true,
-        resumeTemplate: true,
-        resumePdfUrl: true,
-        coverPdfUrl: true,
-        appliedAt: true,
-        createdAt: true,
-        profile: {
-          select: {
-            id: true,
-            code: true,
-            displayName: true,
-            country: true,
-          },
+  const totalCount = await prisma.application.count({ where });
+  const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const page = Math.min(Math.max(1, params.page ?? 1), pageCount);
+  const rows = totalCount === 0 ? [] : await prisma.application.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    // The detail API loads the generated résumé and cover letter on demand.
+    // Keep those large JSON results out of the Applications list query.
+    select: {
+      id: true,
+      company: true,
+      jobTitle: true,
+      url: true,
+      status: true,
+      mode: true,
+      resumeTemplate: true,
+      resumePdfUrl: true,
+      coverPdfUrl: true,
+      appliedAt: true,
+      createdAt: true,
+      profile: {
+        select: {
+          id: true,
+          code: true,
+          displayName: true,
+          country: true,
         },
-        owner: { select: { id: true, name: true } },
       },
-    }),
-    prisma.application.count({ where }),
-  ]);
+      owner: { select: { id: true, name: true } },
+    },
+  });
 
   return {
     timeZone,
@@ -227,7 +235,9 @@ export async function getApplicationsPageData(params: {
     to: params.to ?? null,
     query,
     totalCount,
-    truncated: totalCount > rows.length,
+    page,
+    pageCount,
+    firstRow: rows.length ? (page - 1) * PAGE_SIZE + 1 : 0,
     profiles: profiles.map((p) => ({
       id: p.id,
       code: p.code,

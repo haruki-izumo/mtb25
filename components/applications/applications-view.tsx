@@ -10,6 +10,7 @@ import {
   APPLICATION_STATUSES,
   applicationStatusStyle,
 } from "@/lib/applications";
+import { applicationsHref } from "@/lib/applications-navigation";
 import { countryFlag } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
@@ -44,13 +45,17 @@ type ApplicationRow = {
 export function ApplicationsView({
   applications,
   totalCount,
-  truncated,
+  page,
+  pageCount,
+  firstRow,
   timeZone,
   readOnly,
 }: {
   applications: ApplicationRow[];
   totalCount: number;
-  truncated: boolean;
+  page: number;
+  pageCount: number;
+  firstRow: number;
   timeZone: string;
   readOnly: boolean;
 }) {
@@ -60,14 +65,8 @@ export function ApplicationsView({
   const [error, setError] = useState<string | null>(null);
 
   function push(next: Record<string, string | null>) {
-    const params = new URLSearchParams(searchParams.toString());
-    for (const [key, value] of Object.entries(next)) {
-      if (!value) params.delete(key);
-      else params.set(key, value);
-    }
-    const query = params.toString();
     startTransition(() => {
-      router.push(query ? `/applications?${query}` : "/applications");
+      router.push(applicationsHref(searchParams.toString(), next));
     });
   }
 
@@ -97,6 +96,7 @@ export function ApplicationsView({
           </p>
         </div>
         <input
+          key={searchParams.get("q") || ""}
           type="search"
           placeholder="Search company or role…"
           defaultValue={searchParams.get("q") ?? ""}
@@ -194,12 +194,6 @@ export function ApplicationsView({
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
           {error}
-        </p>
-      ) : null}
-
-      {truncated ? (
-        <p className="text-xs text-slate-500">
-          Showing the latest 500. Filter by profile or search to narrow the list.
         </p>
       ) : null}
 
@@ -330,6 +324,37 @@ export function ApplicationsView({
           </table>
         </div>
       )}
+      {applications.length > 0 ? (
+        <nav
+          aria-label="Applications pagination"
+          className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600"
+        >
+          <p>Showing {firstRow}–{firstRow + applications.length - 1} of {totalCount}</p>
+          {pageCount > 1 ? (
+            <div className="flex items-center gap-3">
+              {page > 1 ? (
+                <Link
+                  href={applicationsHref(searchParams.toString(), { page: page === 2 ? null : String(page - 1) }, true)}
+                  prefetch={false}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+                >
+                  Previous
+                </Link>
+              ) : null}
+              <span>Page {page} of {pageCount}</span>
+              {page < pageCount ? (
+                <Link
+                  href={applicationsHref(searchParams.toString(), { page: String(page + 1) }, true)}
+                  prefetch={false}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+                >
+                  Next
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </nav>
+      ) : null}
     </div>
   );
 }
@@ -343,13 +368,6 @@ export function ApplicationsSidebar({
 }) {
   const searchParams = useSearchParams();
 
-  function href(profileId: string | null) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (profileId) params.set("profileId", profileId);
-    else params.delete("profileId");
-    const query = params.toString();
-    return query ? `/applications?${query}` : "/applications";
-  }
 
   const allCount = profiles.reduce(
     (sum, profile) => sum + profile.applicationCount,
@@ -375,7 +393,7 @@ export function ApplicationsSidebar({
         return (
           <Link
             key={item.id ?? "all"}
-            href={href(item.id)}
+            href={applicationsHref(searchParams.toString(), { profileId: item.id })}
             className={cn(
               "flex items-center justify-between rounded-xl px-3 py-2.5 text-sm transition",
               active

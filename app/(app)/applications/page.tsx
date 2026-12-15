@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth-helpers";
 import {
   getApplicationsPageData,
   parseApplicationDateRange,
+  parseApplicationPage,
 } from "@/lib/applications-data";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -31,6 +32,7 @@ export default async function ApplicationsPage({
     range: parseApplicationDateRange(first(sp.range)),
     from: first(sp.from),
     to: first(sp.to),
+    page: parseApplicationPage(first(sp.page)),
   });
 
   return (
@@ -52,7 +54,9 @@ export default async function ApplicationsPage({
         <ApplicationsView
           applications={data.applications}
           totalCount={data.totalCount}
-          truncated={data.truncated}
+          page={data.page}
+          pageCount={data.pageCount}
+          firstRow={data.firstRow}
           timeZone={data.timeZone}
           readOnly={session.user.role === "INTERVIEWER"}
         />

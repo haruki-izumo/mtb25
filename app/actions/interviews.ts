@@ -5,6 +5,7 @@ import { addMinutes } from "date-fns";
 import { z } from "zod";
 import type { ProcessStatus, RoundOutcome, RoundType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { withBookingTransaction } from "@/lib/booking-transaction";
 import {
   requireSession,
   assertCanAccessProfile,
@@ -242,73 +243,75 @@ export async function updateRoundTimes(
   if (data.rounds.length === 0) return { ok: true };
 
   const session = await requireSession();
-  const process = await prisma.interviewProcess.findUnique({
-    where: { id: data.processId },
-    select: {
-      id: true,
-      profileId: true,
-      ownerMemberId: true,
-      rounds: { select: { id: true, startAt: true, endAt: true } },
-    },
+  const result = await withBookingTransaction<UpdateProcessDetailsResult>(async (tx) => {
+    const process = await tx.interviewProcess.findUnique({
+      where: { id: data.processId },
+      select: {
+        id: true,
+        profileId: true,
+        ownerMemberId: true,
+        rounds: { select: { id: true, startAt: true, endAt: true } },
+      },
+    });
+    if (!process) return { ok: false, error: "Interview not found" };
+    if (!canEditProcess(session.user, process.ownerMemberId)) {
+      return {
+        ok: false,
+        error: "Only the member who added this interview or the CEO can edit it",
+      };
+    }
+    await assertCanAccessProfile(session.user.id, session.user.role, process.profileId, tx);
+
+    const existing = new Map(process.rounds.map((r) => [r.id, r]));
+    const changes: { id: string; startAt: Date; endAt: Date }[] = [];
+    for (const r of data.rounds) {
+      const current = existing.get(r.roundId);
+      if (!current) return { ok: false, error: "Round not found" };
+      const startAt = new Date(r.startAt);
+      const endAt = new Date(r.endAt);
+      if (endAt <= startAt) {
+        return { ok: false, error: "Round end must be after its start" };
+      }
+      if (
+        current.startAt.getTime() !== startAt.getTime() ||
+        current.endAt.getTime() !== endAt.getTime()
+      ) {
+        changes.push({ id: r.roundId, startAt, endAt });
+      }
+    }
+    if (changes.length === 0) return { ok: true };
+
+    const changedIds = new Set(changes.map((c) => c.id));
+    // Final schedule of this profile's rounds after the edit, to check overlaps.
+    const others = await tx.round.findMany({
+      where: {
+        outcome: { not: "CANCELED" },
+        process: { profileId: process.profileId },
+        id: { notIn: [...changedIds] },
+      },
+      select: { startAt: true, endAt: true },
+    });
+    for (let i = 0; i < changes.length; i++) {
+      const c = changes[i];
+      const clash =
+        others.some((o) => rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt)) ||
+        changes.some(
+          (o, j) => j !== i && rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt),
+        );
+      if (clash) {
+        return { ok: false, error: "New time conflicts with another round" };
+      }
+    }
+
+    for (const change of changes) {
+      await tx.round.update({
+        where: { id: change.id },
+        data: { startAt: change.startAt, endAt: change.endAt },
+      });
+    }
+    return { ok: true };
   });
-  if (!process) return { ok: false, error: "Interview not found" };
-  if (!canEditProcess(session.user, process.ownerMemberId)) {
-    return {
-      ok: false,
-      error: "Only the member who added this interview or the CEO can edit it",
-    };
-  }
-  await assertCanAccessProfile(session.user.id, session.user.role, process.profileId);
-
-  const existing = new Map(process.rounds.map((r) => [r.id, r]));
-  const changes: { id: string; startAt: Date; endAt: Date }[] = [];
-  for (const r of data.rounds) {
-    const current = existing.get(r.roundId);
-    if (!current) return { ok: false, error: "Round not found" };
-    const startAt = new Date(r.startAt);
-    const endAt = new Date(r.endAt);
-    if (endAt <= startAt) {
-      return { ok: false, error: "Round end must be after its start" };
-    }
-    if (
-      current.startAt.getTime() !== startAt.getTime() ||
-      current.endAt.getTime() !== endAt.getTime()
-    ) {
-      changes.push({ id: r.roundId, startAt, endAt });
-    }
-  }
-  if (changes.length === 0) return { ok: true };
-
-  const changedIds = new Set(changes.map((c) => c.id));
-  // Final schedule of this profile's rounds after the edit, to check overlaps.
-  const others = await prisma.round.findMany({
-    where: {
-      outcome: { not: "CANCELED" },
-      process: { profileId: process.profileId },
-      id: { notIn: [...changedIds] },
-    },
-    select: { startAt: true, endAt: true },
-  });
-  for (let i = 0; i < changes.length; i++) {
-    const c = changes[i];
-    const clash =
-      others.some((o) => rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt)) ||
-      changes.some(
-        (o, j) => j !== i && rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt),
-      );
-    if (clash) {
-      return { ok: false, error: "New time conflicts with another round" };
-    }
-  }
-
-  await prisma.$transaction(
-    changes.map((c) =>
-      prisma.round.update({
-        where: { id: c.id },
-        data: { startAt: c.startAt, endAt: c.endAt },
-      }),
-    ),
-  );
+  if (!result.ok) return result;
 
   revalidatePath("/interviews");
   revalidatePath("/meetings");
@@ -359,7 +362,29 @@ export async function updateRound(input: {
       : parsed.outcome;
   const markDone = completed && outcome === "PASSED" && !leaveTerminalStatus;
 
-  await prisma.$transaction(async (tx) => {
+  await withBookingTransaction(async (tx) => {
+    if (outcome !== "CANCELED") {
+      const current = await tx.round.findUnique({
+        where: { id: parsed.roundId },
+        select: { outcome: true, startAt: true, endAt: true },
+      });
+      if (!current) throw new Error("Round not found");
+      // Reopening a canceled round makes its timeslot occupied again.
+      if (current.outcome === "CANCELED") {
+        const conflict = await tx.round.findFirst({
+          where: {
+            id: { not: parsed.roundId },
+            outcome: { not: "CANCELED" },
+            process: { profileId: round.process.profileId },
+            startAt: { lt: current.endAt },
+            endAt: { gt: current.startAt },
+          },
+          select: { id: true },
+        });
+        if (conflict) throw new Error("Time slot conflicts with an existing round");
+      }
+    }
+
     await tx.round.update({
       where: { id: parsed.roundId },
       data: {
@@ -405,7 +430,7 @@ export async function addRoundToProcess(
   try {
     const { process } = await loadProcessForUser(data.processId);
 
-    const roundId = await prisma.$transaction(async (tx) => {
+    const roundId = await withBookingTransaction(async (tx) => {
       const profile = await tx.profile.findUnique({
         where: { id: process.profileId },
         include: {
