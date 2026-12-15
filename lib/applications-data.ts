@@ -191,7 +191,20 @@ export async function getApplicationsPageData(params: {
       where,
       orderBy: { createdAt: "desc" },
       take: LIST_LIMIT,
-      include: {
+      // The detail API loads the generated résumé and cover letter on demand.
+      // Keep those large JSON results out of the Applications list query.
+      select: {
+        id: true,
+        company: true,
+        jobTitle: true,
+        url: true,
+        status: true,
+        mode: true,
+        resumeTemplate: true,
+        resumePdfUrl: true,
+        coverPdfUrl: true,
+        appliedAt: true,
+        createdAt: true,
         profile: {
           select: {
             id: true,
