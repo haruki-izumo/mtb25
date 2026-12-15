@@ -45,11 +45,13 @@ export function ApplicationsView({
   applications,
   totalCount,
   truncated,
+  timeZone,
   readOnly,
 }: {
   applications: ApplicationRow[];
   totalCount: number;
   truncated: boolean;
+  timeZone: string;
   readOnly: boolean;
 }) {
   const router = useRouter();
@@ -174,6 +176,20 @@ export function ApplicationsView({
           </div>
         ) : null}
       </div>
+
+      <p className="text-sm text-slate-600">
+        Date filters and times use{" "}
+        <span className="font-medium text-slate-900">
+          {timeZone.replaceAll("_", " ")}
+        </span>
+        .{" "}
+        <Link
+          href="/settings"
+          className="underline underline-offset-2 hover:text-slate-900"
+        >
+          Change timezone in Settings
+        </Link>
+      </p>
 
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
