@@ -123,35 +123,11 @@ export async function getApplicationsPageData(params: {
   const query = params.q?.trim() ?? "";
   const range = params.range ?? "all";
 
-  const [profiles, user] = await Promise.all([
-    prisma.profile.findMany({
-      where: access ?? {},
-      orderBy: { code: "asc" },
-      select: {
-        id: true,
-        code: true,
-        displayName: true,
-        country: true,
-        _count: { select: { applications: true } },
-      },
-    }),
-    prisma.user.findUnique({
-      where: { id: params.userId },
-      select: { timezone: true },
-    }),
-  ]);
-
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    select: { timezone: true },
+  });
   const timeZone = user?.timezone || DEFAULT_TIMEZONE;
-  const allowed = new Set(profiles.map((p) => p.id));
-  const profileId =
-    params.profileId && allowed.has(params.profileId)
-      ? params.profileId
-      : undefined;
-
-  const scope = {
-    ...(access ? { profile: access } : {}),
-    ...(profileId ? { profileId } : {}),
-  };
 
   const bounds = rangeBounds({
     range,
@@ -167,7 +143,35 @@ export async function getApplicationsPageData(params: {
             ...(bounds.lte ? { lte: bounds.lte } : {}),
           },
         }
-      : {};
+      : undefined;
+
+  const profiles = await prisma.profile.findMany({
+    where: access ?? {},
+    orderBy: { code: "asc" },
+    select: {
+      id: true,
+      code: true,
+      displayName: true,
+      country: true,
+      // Sidebar counts follow the date range, not the chosen profile or search text.
+      _count: {
+        select: {
+          applications: createdAtFilter ? { where: createdAtFilter } : true,
+        },
+      },
+    },
+  });
+
+  const allowed = new Set(profiles.map((p) => p.id));
+  const profileId =
+    params.profileId && allowed.has(params.profileId)
+      ? params.profileId
+      : undefined;
+
+  const scope = {
+    ...(access ? { profile: access } : {}),
+    ...(profileId ? { profileId } : {}),
+  };
 
   const where = {
     ...scope,
