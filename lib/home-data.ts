@@ -1,24 +1,19 @@
-import {
-  endOfDay,
-  endOfWeek,
-  startOfDay,
-  startOfWeek,
-  subWeeks,
-} from "date-fns";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { profileAccessWhere } from "@/lib/access";
 import { roundNeedsUpdate } from "@/lib/rounds";
 import { getStatusesInGroup } from "@/lib/status";
+import { dayRangeInZone, weekRangeInZone } from "@/lib/timezone";
 
-export async function getHomeDashboardData(userId: string, role: Role) {
+export async function getHomeDashboardData(
+  userId: string,
+  role: Role,
+  timeZone: string,
+) {
   const now = new Date();
-  const todayStart = startOfDay(now);
-  const todayEnd = endOfDay(now);
-  const thisWeekStart = startOfWeek(now, { weekStartsOn: 0 });
-  const thisWeekEnd = endOfWeek(now, { weekStartsOn: 0 });
-  const prevWeekStart = subWeeks(thisWeekStart, 1);
-  const prevWeekEnd = endOfWeek(prevWeekStart, { weekStartsOn: 0 });
+  const { start: todayStart, end: todayEnd } = dayRangeInZone(now, timeZone);
+  const { start: thisWeekStart, end: thisWeekEnd } = weekRangeInZone(now, timeZone);
+  const { start: prevWeekStart, end: prevWeekEnd } = weekRangeInZone(now, timeZone, -1);
 
   const profileFilter = profileAccessWhere(userId, role);
 

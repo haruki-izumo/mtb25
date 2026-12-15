@@ -1,38 +1,13 @@
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { fromZonedTime } from "date-fns-tz";
 import type { Role, RoundType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { memberDirectoryWhere, processAccessWhere } from "@/lib/access";
-import { DEFAULT_TIMEZONE } from "@/lib/timezone";
-
-function shiftDateKey(dateKey: string, days: number) {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const utc = new Date(Date.UTC(year, month - 1, day + days));
-  return utc.toISOString().slice(0, 10);
-}
-
-/** Sunday–Saturday containing `anchor`, as instants in `timeZone`. */
-function weekRangeInZone(anchor: Date, timeZone: string) {
-  const anchorKey = formatInTimeZone(anchor, timeZone, "yyyy-MM-dd");
-  // date-fns "i" is ISO weekday: Monday 1 … Sunday 7. Sunday starts the grid.
-  const dow = Number(formatInTimeZone(anchor, timeZone, "i")) % 7;
-  const weekStartKey = shiftDateKey(anchorKey, -dow);
-  const weekEndKey = shiftDateKey(weekStartKey, 6);
-  return {
-    weekStartKey,
-    start: fromZonedTime(`${weekStartKey}T00:00:00`, timeZone),
-    end: fromZonedTime(`${weekEndKey}T23:59:59.999`, timeZone),
-  };
-}
-
-function dayRangeInZone(day: string, timeZone: string) {
-  const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(day)
-    ? day
-    : formatInTimeZone(new Date(day), timeZone, "yyyy-MM-dd");
-  return {
-    start: fromZonedTime(`${dateKey}T00:00:00`, timeZone),
-    end: fromZonedTime(`${dateKey}T23:59:59.999`, timeZone),
-  };
-}
+import {
+  dayRangeInZone,
+  DEFAULT_TIMEZONE,
+  shiftDateKey,
+  weekRangeInZone,
+} from "@/lib/timezone";
 
 export async function getMeetingsWeek(params: {
   userId: string;

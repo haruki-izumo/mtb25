@@ -1,4 +1,4 @@
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
 export const DEFAULT_TIMEZONE = "America/New_York";
 
@@ -43,4 +43,34 @@ export function countryFlag(countryCode: string): string {
     A + code.charCodeAt(0) - 65,
     A + code.charCodeAt(1) - 65,
   );
+}
+
+export function shiftDateKey(dateKey: string, days: number) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day + days));
+  return utc.toISOString().slice(0, 10);
+}
+
+/** Sunday–Saturday in the account calendar, optionally shifted by whole weeks. */
+export function weekRangeInZone(anchor: Date, timeZone: string, offsetWeeks = 0) {
+  const anchorKey = formatInTimeZone(anchor, timeZone, "yyyy-MM-dd");
+  // date-fns "i" is ISO weekday: Monday 1 … Sunday 7. Sunday starts the grid.
+  const dow = Number(formatInTimeZone(anchor, timeZone, "i")) % 7;
+  const weekStartKey = shiftDateKey(anchorKey, offsetWeeks * 7 - dow);
+  const weekEndKey = shiftDateKey(weekStartKey, 6);
+  return {
+    weekStartKey,
+    start: fromZonedTime(`${weekStartKey}T00:00:00`, timeZone),
+    end: fromZonedTime(`${weekEndKey}T23:59:59.999`, timeZone),
+  };
+}
+
+export function dayRangeInZone(day: string | Date, timeZone: string) {
+  const dateKey = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+    ? day
+    : formatInTimeZone(day, timeZone, "yyyy-MM-dd");
+  return {
+    start: fromZonedTime(`${dateKey}T00:00:00`, timeZone),
+    end: fromZonedTime(`${dateKey}T23:59:59.999`, timeZone),
+  };
 }
