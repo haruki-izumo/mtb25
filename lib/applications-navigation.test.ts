@@ -8,7 +8,12 @@ describe("Applications navigation", () => {
     expect(applicationsHref(`${filters}&page=2`, { page: null }, true)).toBe(`/applications?${filters}`);
   });
   it("resets the page when changing search, date, or profile", () => {
-    for (const changes of [{ q: "React" }, { range: "today", from: null, to: null }, { profileId: "p2" }]) {
+    const changesToTest: Record<string, string | null>[] = [
+      { q: "React" },
+      { range: "today", from: null, to: null },
+      { profileId: "p2" },
+    ];
+    for (const changes of changesToTest) {
       expect(applicationsHref(`${filters}&page=3`, changes)).not.toContain("page=");
     }
     expect(applicationsHref("profileId=p1&page=3", { profileId: null })).toBe("/applications");
