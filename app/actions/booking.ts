@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { withBookingTransaction } from "@/lib/booking-transaction";
 import { requireSession, assertCanAccessProfile } from "@/lib/auth-helpers";
 import {
   BOOKING_DURATIONS,
@@ -120,7 +121,7 @@ export async function bookRound(input: BookRoundInput): Promise<BookRoundResult>
       return { ok: false, error: "Interviewers cannot create bookings" };
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withBookingTransaction(async (tx) => {
       const owner = await tx.user.findUnique({
         where: { id: session.user.id },
         select: { id: true, role: true },
