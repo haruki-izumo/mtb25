@@ -53,6 +53,7 @@ export default async function ApplicationsPage({
           applications={data.applications}
           totalCount={data.totalCount}
           truncated={data.truncated}
+          timeZone={data.timeZone}
           readOnly={session.user.role === "INTERVIEWER"}
         />
       </Suspense>
