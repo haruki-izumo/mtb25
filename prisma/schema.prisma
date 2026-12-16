@@ -97,6 +97,7 @@ model User {
   chatReactions        ChatReaction[]
   managedChatGroups    ChatGroup[]       @relation("ChatGroupManager")
   chatGroupMemberships ChatGroupMember[]
+  chatPushSubscriptions ChatPushSubscription[]
 
   availabilityRules     UserAvailabilityRule[]
   availabilityOverrides UserAvailabilityOverride[]
@@ -575,5 +576,18 @@ model ChatGroupMember {
   user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([groupId, userId])
+  @@index([userId])
+}
+
+model ChatPushSubscription {
+  id        String @id @default(cuid())
+  userId    String
+  endpoint  String @unique @db.VarChar(2048)
+  p256dh    String @db.VarChar(100)
+  auth      String @db.VarChar(40)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId])
 }
