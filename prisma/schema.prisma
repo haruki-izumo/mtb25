@@ -91,6 +91,7 @@ model User {
   ownedProcesses       InterviewProcess[] @relation("ProcessOwner")
   bookedRounds         Round[]            @relation("RoundBookedBy")
   ownedApplications    Application[]      @relation("ApplicationOwner")
+  memberDailyBidPlans  MemberDailyBidPlan[]
 
   sentChatMessages     ChatMessage[] @relation("ChatSender")
   receivedChatMessages ChatMessage[] @relation("ChatRecipient")
@@ -159,7 +160,8 @@ model Profile {
   processes              InterviewProcess[]
   applications           Application[]
   apiKeys                ProfileApiKey[]
-  dailyBidPlans          DailyBidPlan[]
+  dailyBidPlans          DailyBidPlan[] // Legacy shared plans retained for reference.
+  memberDailyBidPlans    MemberDailyBidPlan[]
 
   @@index([interviewerId])
 }
@@ -172,6 +174,19 @@ model DailyBidPlan {
   profile        Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
   @@id([profileId, effectiveFrom])
+}
+
+/// Effective-dated target for a single assigned user on a single profile.
+model MemberDailyBidPlan {
+  profileId     String
+  memberId      String
+  effectiveFrom DateTime
+  target         Int
+  profile        Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  member         User    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, memberId, effectiveFrom])
+  @@index([memberId])
 }
 
 model ProfileApiKey {
