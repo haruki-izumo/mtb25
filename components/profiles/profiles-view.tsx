@@ -553,7 +553,7 @@ export function ProfilesView({
 
               {tab === "settings" ? (
                 <div className="space-y-3 text-sm text-slate-600">
-                  {detail.bidPlan && <DailyBidPlan key={detail.id} profileId={detail.id} canEdit={isAdmin} {...detail.bidPlan} />}
+                  {detail.bidPlan && <DailyBidPlan key={detail.id} profileId={detail.id} canEdit={!readOnly} {...detail.bidPlan} />}
                   {readOnly ? null : (
                     <ResumeStylePicker
                       key={detail.id}
