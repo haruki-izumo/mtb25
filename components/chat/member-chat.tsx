@@ -1,20 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, MoreHorizontal, Search, Send, X } from "lucide-react";
+import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, MoreHorizontal, Search, Send, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type GroupFields = { memberCount: number; canManage: boolean };
 type Peer = {
   id: string; name: string; avatarColor: string; preview: string | null;
   latestAt: string | null; latestFromMe: boolean | null; unread: number;
+  group?: GroupFields;
 };
-type Quote = { id: string; senderId: string; body: string; deletedAt: string | null };
+type GroupEntry = Omit<Peer, "group" | "avatarColor"> & GroupFields;
+type GroupMember = { id: string; name: string };
+type GroupDetails = { canManage: boolean; members: GroupMember[] };
+type Quote = { id: string; senderId: string; senderName?: string; body: string; deletedAt: string | null };
 type Message = Quote & {
   createdAt: string; readAt: string | null; editedAt: string | null; replyTo: Quote | null;
   reactions: { memberId: string; emoji: string }[];
 };
-type History = { messages: Message[]; olderCursor: string | null };
-type SearchResult = Pick<Message, "id" | "senderId" | "body" | "createdAt">;
+type History = { messages: Message[]; olderCursor: string | null; readCreatedAt?: string | null; readMessageId?: string | null };
+type SearchResult = Pick<Message, "id" | "senderId" | "senderName" | "body" | "createdAt">;
 type Composer = { action: "reply" | "edit"; message: Message };
 type Change = { action: "read" | "delete"; messageId: string } |
   { action: "react"; messageId: string; emoji: string | null } |
@@ -26,6 +31,7 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const button = "rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-sky-600";
 
 function avatar(peer: Peer, compact = false) {
+  if (peer.group) return <span aria-hidden="true" className={cn("grid shrink-0 place-items-center rounded-full bg-indigo-700 text-white", compact ? "size-9" : "size-11")}><Users className="size-5" /></span>;
   const initials = peer.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("").toUpperCase();
   const color = /^#[\da-f]{6}$/i.test(peer.avatarColor) ? peer.avatarColor : "#0369a1";
   return <span aria-hidden="true" style={{ backgroundColor: color }} className={cn(
@@ -49,7 +55,7 @@ async function chatWrite(method: "POST" | "PATCH", body: object, signal?: AbortS
     method, signal, headers: { "Content-Type": "application/json", "X-Member-Chat": "1" },
     body: JSON.stringify(body),
   });
-  const result = await response.json() as { message?: Message; error?: string };
+  const result = await response.json() as { message?: Message; error?: string; group?: { id: string } };
   if (!response.ok) throw new ChatError(response.status, result.error ?? "Could not update chat.");
   return result;
 }
@@ -104,17 +110,30 @@ function useChatPoll<T>(url: string, interval: number, onData: (data: T) => void
   return useCallback(() => trigger.current(), []);
 }
 
-export function MemberChat({ viewerId, peers: initial }: { viewerId: string; peers: Peer[] }) {
+export function MemberChat({ viewerId, peers: initial, groups: initialGroups }: {
+  viewerId: string; peers: Peer[]; groups: GroupEntry[];
+}) {
   const [peers, setPeers] = useState(initial);
+  const [groups, setGroups] = useState(initialGroups);
   const [selectedId, setSelectedId] = useState<string>();
   const [filter, setFilter] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const onInbox = useCallback((data: { peers: Peer[] }) => setPeers(data.peers), []);
-  const onInboxError = useCallback((status?: number) => { if (status === 401 || status === 403) setPeers([]); }, []);
+  const [creating, setCreating] = useState(false);
+  const onInbox = useCallback((data: { peers: Peer[]; groups: GroupEntry[] }) => {
+    setPeers(data.peers);
+    setGroups(data.groups);
+  }, []);
+  const onInboxError = useCallback((status?: number) => {
+    if (status === 401 || status === 403) { setPeers([]); setGroups([]); }
+  }, []);
   const refreshInbox = useChatPoll("/api/chat?view=inbox", 15_000, onInbox, onInboxError);
-  const selected = peers.find((peer) => peer.id === selectedId);
-  const visible = peers.filter((peer) => (!unreadOnly || peer.unread > 0) && peer.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const unreadTotal = peers.reduce((sum, peer) => sum + peer.unread, 0);
+  const entries = [
+    ...groups.map(({ memberCount, canManage, ...entry }): Peer => ({ ...entry, avatarColor: "", group: { memberCount, canManage } })),
+    ...peers,
+  ].sort((a, b) => (b.latestAt ?? "").localeCompare(a.latestAt ?? ""));
+  const selected = entries.find((entry) => (entry.group ? "group:" : "peer:") + entry.id === selectedId);
+  const visible = entries.filter((entry) => (!unreadOnly || entry.unread > 0) && entry.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const unreadTotal = entries.reduce((sum, entry) => sum + entry.unread, 0);
   return (
     <div className="mx-auto max-w-[86rem]">
       <div className="mb-3 hidden items-baseline gap-2 md:flex">
@@ -129,19 +148,32 @@ export function MemberChat({ viewerId, peers: initial }: { viewerId: string; pee
             </div>
             <label className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 text-slate-500">
               <Search className="size-4 shrink-0" aria-hidden="true" />
-              <input aria-label="Search teammates" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search teammates"
+              <input aria-label="Search teammates" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search chats or teammates"
                 className="w-full bg-transparent py-2.5 text-sm text-slate-900 outline-none" />
             </label>
             <div className="flex gap-2 text-xs">
               <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)} className={cn("rounded-full px-3 py-1.5 font-semibold", !unreadOnly ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600")}>All chats</button>
               <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)} className={cn("rounded-full px-3 py-1.5 font-semibold", unreadOnly ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600")}>Unread{unreadTotal ? ` (${unreadTotal})` : ""}</button>
             </div>
+            <button type="button" aria-expanded={creating} onClick={() => setCreating(!creating)} className="flex items-center gap-1.5 text-sm font-semibold text-sky-800">
+              <Users aria-hidden="true" className="size-4" /> New group
+            </button>
+            {creating && <GroupMemberForm teammates={peers} minimum={2} onDone={() => setCreating(false)} create={async (selection, name) => {
+              const result = await chatWrite("POST", { action: "create", name, userIds: selection });
+              if (!result.group) throw new Error("Could not create the group.");
+              setSelectedId("group:" + result.group.id);
+              setFilter("");
+              setUnreadOnly(false);
+              refreshInbox();
+            }} />}
           </div>
           <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {visible.map((peer) => <li key={peer.id}>
-              <button type="button" aria-pressed={peer.id === selectedId} aria-label={peer.name}
-                onClick={() => setSelectedId(peer.id)}
-                className={cn("flex w-full min-w-0 items-center gap-3 rounded-xl px-2.5 py-3 text-left hover:bg-slate-50", peer.id === selectedId && "bg-sky-50 hover:bg-sky-50")}>
+            {visible.map((peer) => {
+              const key = (peer.group ? "group:" : "peer:") + peer.id;
+              return <li key={key}>
+              <button type="button" aria-pressed={key === selectedId} aria-label={peer.name}
+                onClick={() => { setSelectedId(key); setCreating(false); }}
+                className={cn("flex w-full min-w-0 items-center gap-3 rounded-xl px-2.5 py-3 text-left hover:bg-slate-50", key === selectedId && "bg-sky-50 hover:bg-sky-50")}>
                 {avatar(peer)}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
@@ -149,16 +181,16 @@ export function MemberChat({ viewerId, peers: initial }: { viewerId: string; pee
                     {peer.latestAt && <time dateTime={peer.latestAt} className="shrink-0 text-[11px] text-slate-500">{day.format(new Date(peer.latestAt)) === day.format(new Date()) ? time.format(new Date(peer.latestAt)) : day.format(new Date(peer.latestAt))}</time>}
                   </span>
                   <span className="mt-1 flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-xs text-slate-600">{peer.latestFromMe ? "You: " : ""}{peer.preview || "Start a conversation"}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-slate-600">{peer.latestFromMe ? "You: " : ""}{peer.preview || (peer.group ? `${peer.group.memberCount} members · New group` : "Start a conversation")}</span>
                     {peer.unread > 0 && <span aria-label={`${peer.unread} unread`} className="rounded-full bg-sky-700 px-1.5 py-0.5 text-[10px] font-bold text-white">{peer.unread > 99 ? "99+" : peer.unread}</span>}
                   </span>
                 </span>
               </button>
-            </li>)}
-            {!visible.length && <li className="p-3 text-sm text-slate-600">{peers.length ? "No matching conversations." : "No teammates available. Check your team assignment with an admin."}</li>}
+            </li>;})}
+            {!visible.length && <li className="p-3 text-sm text-slate-600">{entries.length ? "No matching conversations." : "No teammates available. Check your team assignment with an admin."}</li>}
           </ul>
         </aside>
-        {selected ? <Conversation key={selected.id} viewerId={viewerId} peer={selected} onBack={() => setSelectedId(undefined)} refreshInbox={refreshInbox} />
+        {selected ? <Conversation key={selectedId} viewerId={viewerId} peer={selected} teammates={peers} onBack={() => setSelectedId(undefined)} refreshInbox={refreshInbox} />
           : <div className="hidden place-content-center bg-[#e7eff5] p-8 text-center md:grid">
             <span className="mx-auto mb-4 rounded-2xl bg-white/80 p-4 text-sky-700"><MessageCircle aria-hidden="true" className="size-8" /></span>
             <p className="text-lg font-semibold text-slate-800">Choose a conversation</p>
@@ -169,8 +201,53 @@ export function MemberChat({ viewerId, peers: initial }: { viewerId: string; pee
   );
 }
 
-function Conversation({ viewerId, peer, onBack, refreshInbox }: {
-  viewerId: string; peer: Peer; onBack: () => void; refreshInbox: () => void;
+function GroupMemberForm({ teammates, minimum, onDone, create, invite }: {
+  teammates: GroupMember[]; minimum: number; onDone: () => void;
+  create?: (ids: string[], name: string) => Promise<void>;
+  invite?: (ids: string[]) => Promise<void>;
+}) {
+  const [selection, setSelection] = useState<string[]>([]);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return <form className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-sm" onSubmit={async (event) => {
+    event.preventDefault();
+    if (busy || selection.length < minimum || (create && !title.trim())) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (create) await create(selection, title.trim());
+      else if (invite) await invite(selection);
+      onDone();
+    } catch (error) {
+      setError(error instanceof ChatError ? error.message : "Could not save group membership.");
+    } finally { setBusy(false); }
+  }}>
+    {create && <label className="block text-xs font-semibold">Group name
+      <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80}
+        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-normal" required />
+    </label>}
+    <fieldset className="max-h-36 overflow-auto">
+      <legend className="mb-1 text-xs font-semibold">{create ? "Choose at least two teammates" : "Choose teammates to add"}</legend>
+      {teammates.map((member) => <label key={member.id} className="flex items-center gap-2 rounded p-1 hover:bg-white">
+        <input type="checkbox" checked={selection.includes(member.id)} disabled={busy || (selection.length >= 49 && !selection.includes(member.id))}
+          onChange={(e) => setSelection((old) => e.target.checked ? [...old, member.id] : old.filter((id) => id !== member.id))} />
+        {member.name}
+      </label>)}
+      {!teammates.length && <p className="text-xs text-slate-600">No additional teammates are available.</p>}
+    </fieldset>
+    {invite && <p className="text-xs text-slate-600">New members can only see messages sent after they join.</p>}
+    {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+    <div className="flex gap-2">
+      <button type="submit" disabled={busy || selection.length < minimum || !!create && !title.trim()}
+        className="rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{create ? "Create group" : "Add members"}</button>
+      <button type="button" disabled={busy} onClick={onDone} className="px-2 text-xs text-slate-700">Cancel</button>
+    </div>
+  </form>;
+}
+
+function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
+  viewerId: string; peer: Peer; teammates: Peer[]; onBack: () => void; refreshInbox: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [initialized, setInitialized] = useState(false);
@@ -184,6 +261,9 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
   const [composer, setComposer] = useState<Composer>();
   const [menu, setMenu] = useState<string>();
   const [atEnd, setAtEnd] = useState(true);
+  const [details, setDetails] = useState<GroupDetails | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<SearchResult[] | null>(null);
@@ -197,8 +277,18 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
   const writeInFlight = useRef(false);
   const latest = useRef<Message[]>([]);
   const mayRead = useRef(true);
-  const historyUrl = `/api/chat?peer=${encodeURIComponent(peer.id)}`;
-  const name = (id: string) => id === viewerId ? "You" : peer.name;
+  const isGroup = !!peer.group;
+  const historyUrl = `/api/chat?${isGroup ? "group" : "peer"}=${encodeURIComponent(peer.id)}`;
+  const name = (id: string, senderName?: string) => id === viewerId ? "You" : senderName ?? peer.name;
+  const readCursor = useRef<{ id: string | null; date: string | null }>({ id: null, date: null });
+  async function loadGroupDetails() {
+    try {
+      const r = await fetch(historyUrl + "&view=members", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      const result = await r.json() as GroupDetails;
+      if (mayRead.current) setDetails(result);
+    } catch { setActionError("Could not load group members."); }
+  }
 
   const nearEnd = useCallback(() => {
     const e = view.current;
@@ -206,14 +296,19 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
   }, []);
   const markLatest = useCallback(async () => {
     if (!nearEnd() || !mayRead.current || document.visibilityState !== "visible" || !document.hasFocus()) return;
-    const unread = latest.current.findLast((m) => m.senderId === peer.id && !m.readAt && !m.deletedAt);
+    const unread = latest.current.findLast((m) => {
+      if (m.deletedAt || m.senderId === viewerId) return false;
+      if (!isGroup) return !m.readAt;
+      const cursor = readCursor.current;
+      return !cursor.date || m.createdAt > cursor.date || (m.createdAt === cursor.date && m.id > (cursor.id ?? ""));
+    });
     if (!unread || readThrough.current === unread.id) return;
     readThrough.current = unread.id;
     try {
-      await chatWrite("PATCH", { peerId: peer.id, messageId: unread.id, action: "read" });
+      await chatWrite("PATCH", { [isGroup ? "groupId" : "peerId"]: peer.id, messageId: unread.id, action: "read" });
       refreshInbox();
     } catch { if (readThrough.current === unread.id) readThrough.current = null; }
-  }, [nearEnd, peer.id, refreshInbox]);
+  }, [isGroup, nearEnd, peer.id, refreshInbox, viewerId]);
   const onHistory = useCallback((data: History) => {
     if (initial.current) {
       initial.current = false;
@@ -221,6 +316,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
     }
     if (scrolling.current === null && nearEnd()) scrolling.current = "end";
     latest.current = data.messages;
+    readCursor.current = { id: data.readMessageId ?? null, date: data.readCreatedAt ?? null };
     setMessages((old) => merge(old, data.messages));
     setInitialized(true);
     setError("");
@@ -235,6 +331,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
       setResults(null);
       setComposer(undefined);
       setDraft("");
+      setDetails(null);
       setError("This conversation is no longer available.");
     } else {
       setError("Could not refresh chat. Retrying shortly.");
@@ -280,7 +377,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
     setBusy(true);
     setActionError("");
     try {
-      await chatWrite("PATCH", { ...input, peerId: peer.id });
+      await chatWrite("PATCH", { ...input, [isGroup ? "groupId" : "peerId"]: peer.id });
       if (!mayRead.current) return false;
       // Update already-loaded older messages immediately, too.
       setMessages((old) => old.map((message) => {
@@ -326,7 +423,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
     setBusy(true);
     setActionError("");
     try {
-      const result = await chatWrite("POST", { peerId: peer.id, body, replyToId: composer?.message.id });
+      const result = await chatWrite("POST", { [isGroup ? "groupId" : "peerId"]: peer.id, body, replyToId: composer?.message.id });
       if (!mayRead.current) return;
       const message = result.message;
       if (!message) throw new Error();
@@ -372,12 +469,44 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
         {avatar(peer, true)}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-slate-950">{peer.name}</h2>
-          <p className="text-xs text-slate-500">Direct message</p>
+          <p className="text-xs text-slate-500">{peer.group ? `${peer.group.memberCount} members · Private group` : "Direct message"}</p>
         </div>
+        {isGroup && <button type="button" aria-label="Group members" aria-expanded={!!details}
+          onClick={() => { if (details) { setDetails(null); setInviteOpen(false); setConfirmLeave(false); } else void loadGroupDetails(); }}
+          className={button}><Users className="size-5" /></button>}
         <button type="button" aria-label="Search conversation" aria-expanded={searchOpen}
           onClick={() => { setSearchOpen(!searchOpen); setResults(null); }} className={button}>{searchOpen ? <X className="size-5" /> : <Search className="size-5" />}</button>
       </header>
 
+      {details && !unavailable && <section aria-label="Group members" className="max-h-[45%] space-y-2 overflow-auto border-b border-slate-200 bg-white px-3 py-2.5 text-sm">
+        <h3 className="font-semibold">Group members</h3>
+        <p className="break-words text-xs text-slate-700">{details.members.map((member) => member.id === viewerId ? "You" : member.name).join(" · ")}</p>
+        <div className="flex gap-3 text-xs">
+          {details.canManage && <button type="button" onClick={() => setInviteOpen(!inviteOpen)} className="font-semibold text-sky-800">Invite teammates</button>}
+          <button type="button" onClick={() => setConfirmLeave(!confirmLeave)} className="font-semibold text-rose-700">Leave group</button>
+        </div>
+        {inviteOpen && details.canManage && <GroupMemberForm teammates={teammates.filter((candidate) => !details.members.some((member) => member.id === candidate.id))}
+          minimum={1} invite={async (userIds) => {
+            await chatWrite("PATCH", { action: "invite", groupId: peer.id, userIds });
+            await loadGroupDetails();
+            refreshInbox();
+          }} onDone={() => setInviteOpen(false)} />}
+        {confirmLeave && <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span>You will lose access to this conversation.</span>
+          <button type="button" disabled={busy} className="font-semibold text-rose-700" onClick={async () => {
+            if (writeInFlight.current) return;
+            writeInFlight.current = true;
+            setBusy(true);
+            try {
+              await chatWrite("PATCH", { action: "leave", groupId: peer.id });
+              onBack();
+              refreshInbox();
+            } catch { setActionError("Could not leave the group."); }
+            finally { writeInFlight.current = false; setBusy(false); }
+          }}>Confirm leave</button>
+          <button type="button" onClick={() => setConfirmLeave(false)}>Cancel</button>
+        </div>}
+      </section>}
       {searchOpen && !unavailable && <div className="border-b border-slate-200 bg-white p-2.5">
         <form onSubmit={search} className="flex gap-2">
           <input aria-label="Find a message" value={term} onChange={(e) => setTerm(e.target.value)} maxLength={100} placeholder="Find a message..."
@@ -387,7 +516,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
         {results && <ul aria-label="Search results" className="mt-2 max-h-36 overflow-y-auto text-xs">
           {!results.length && <li className="py-2 text-slate-600">No matching messages.</li>}
           {results.map((result) => <li key={result.id} className="border-b border-slate-100 py-2">
-            <div className="font-semibold">{name(result.senderId)} · {day.format(new Date(result.createdAt))}</div>
+            <div className="font-semibold">{name(result.senderId, result.senderName)} · {day.format(new Date(result.createdAt))}</div>
             <p className="break-words text-slate-600">{result.body}</p>
           </li>)}
         </ul>}
@@ -409,8 +538,9 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
               {differentDay && <p className="mx-auto mt-3 mb-2 w-fit rounded-full bg-slate-600/90 px-2.5 py-1 text-[11px] font-semibold text-white">{date}</p>}
               <article className={cn("group relative w-fit max-w-[91%] rounded-2xl px-3 py-2 shadow-xs sm:max-w-[78%]",
                 mine ? "ml-auto rounded-br-sm bg-[#d7efff]" : "rounded-bl-sm bg-white")}>
+                {isGroup && !mine && <div className="mb-1 text-xs font-semibold text-indigo-800">{name(message.senderId, message.senderName)}</div>}
                 {message.replyTo && !message.deletedAt && <blockquote className="mb-1.5 max-w-full rounded-md border-l-2 border-sky-600 bg-sky-800/5 px-2 py-1 text-xs [overflow-wrap:anywhere]">
-                  <div className="font-semibold text-sky-800">{name(message.replyTo.senderId)}</div>
+                  <div className="font-semibold text-sky-800">{name(message.replyTo.senderId, message.replyTo.senderName)}</div>
                   <div className="line-clamp-2 text-slate-600">{message.replyTo.deletedAt ? "Deleted message" : message.replyTo.body}</div>
                 </blockquote>}
                 <div className="flex min-w-0 items-start gap-1">
@@ -431,9 +561,9 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
                   </div>
                 </div>}
                 {deleteTarget === message.id && !message.deletedAt && <div className="my-1 rounded-lg bg-white p-2 text-xs text-slate-700">
-                  <p className="mb-1 font-semibold">Delete this message for both people?</p>
+                  <p className="mb-1 font-semibold">{isGroup ? "Delete this message for everyone?" : "Delete this message for both people?"}</p>
                   <div className="flex gap-3">
-                    <button type="button" disabled={busy} onClick={async () => { if (await change({ action: "delete", messageId: message.id })) setDeleteTarget(undefined); }} className="font-semibold text-rose-700">Delete for both</button>
+                    <button type="button" disabled={busy} onClick={async () => { if (await change({ action: "delete", messageId: message.id })) setDeleteTarget(undefined); }} className="font-semibold text-rose-700">{isGroup ? "Delete for everyone" : "Delete for both"}</button>
                     <button type="button" onClick={() => setDeleteTarget(undefined)} className="text-slate-700">Cancel</button>
                   </div>
                 </div>}
@@ -446,7 +576,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
                   })}
                   {message.editedAt && !message.deletedAt && <span>edited</span>}
                   <time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
-                  {mine && !message.deletedAt && (message.readAt
+                  {mine && !message.deletedAt && (message.readAt && !isGroup
                     ? <CheckCheck role="img" aria-label="Read" className="size-4 text-sky-700" />
                     : <Check role="img" aria-label="Sent" className="size-4" />)}
                 </div>
@@ -462,7 +592,7 @@ function Conversation({ viewerId, peer, onBack, refreshInbox }: {
       {!unavailable && <form onSubmit={send} className="border-t border-slate-200 bg-white p-2.5 sm:px-4">
         {composer && <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg bg-sky-50 px-2.5 py-1.5">
           <div className="min-w-0 flex-1 text-xs">
-            <div className="font-semibold text-sky-800">{composer.action === "edit" ? "Editing message" : `Replying to ${name(composer.message.senderId)}`}</div>
+            <div className="font-semibold text-sky-800">{composer.action === "edit" ? "Editing message" : `Replying to ${name(composer.message.senderId, composer.message.senderName)}`}</div>
             <div className="truncate text-slate-600">{composer.message.body}</div>
           </div>
           <button type="button" className={button} aria-label="Cancel reply or edit" onClick={() => { if (composer.action === "edit") setDraft(""); setComposer(undefined); }}><X className="size-4" /></button>
