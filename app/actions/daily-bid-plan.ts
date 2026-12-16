@@ -2,19 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { profileAccessWhere } from "@/lib/access";
 import { requireRole } from "@/lib/auth-helpers";
 import { bidPlanCalendar, bidPlanTimeZone, dailyBidTargetSchema } from "@/lib/daily-bid-plan";
 import { prisma } from "@/lib/prisma";
 
 export async function saveDailyBidPlan(profileId: string, target: number) {
-  await requireRole(["ADMIN"]);
+  const { user } = await requireRole(["ADMIN", "MEMBER"]);
   if (!z.string().min(1).max(128).safeParse(profileId).success ||
       !dailyBidTargetSchema.safeParse(target).success) {
     return { ok: false as const, error: "Enter a whole number from 0 to 10,000." };
   }
 
-  const profile = await prisma.profile.findUnique({
-    where: { id: profileId },
+  const profile = await prisma.profile.findFirst({
+    where: { id: profileId, ...profileAccessWhere(user.id, user.role) },
     select: { timezone: true },
   });
   if (!profile) return { ok: false as const, error: "Profile not found." };
