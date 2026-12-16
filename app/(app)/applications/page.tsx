@@ -4,7 +4,8 @@ import {
   ApplicationsSidebar,
   ApplicationsView,
 } from "@/components/applications/applications-view";
-import { requireSession } from "@/lib/auth-helpers";
+import { requireRenderSession } from "@/lib/auth-helpers";
+import { timePagePreparation } from "@/lib/request-timing";
 import {
   getApplicationsPageData,
   parseApplicationDateRange,
@@ -22,17 +23,23 @@ export default async function ApplicationsPage({
 }: {
   searchParams: SearchParams;
 }) {
-  const session = await requireSession();
-  const sp = await searchParams;
-  const data = await getApplicationsPageData({
-    userId: session.user.id,
-    role: session.user.role,
-    profileId: first(sp.profileId),
-    q: first(sp.q),
-    range: parseApplicationDateRange(first(sp.range)),
-    from: first(sp.from),
-    to: first(sp.to),
-    page: parseApplicationPage(first(sp.page)),
+  const { session, data } = await timePagePreparation("/applications", async (phase) => {
+    const [session, sp] = await Promise.all([
+      phase("auth", requireRenderSession),
+      searchParams,
+    ]);
+    const data = await phase("data", () => getApplicationsPageData({
+      userId: session.user.id,
+      role: session.user.role,
+      timeZone: session.user.timezone,
+      profileId: first(sp.profileId),
+      q: first(sp.q),
+      range: parseApplicationDateRange(first(sp.range)),
+      from: first(sp.from),
+      to: first(sp.to),
+      page: parseApplicationPage(first(sp.page)),
+    }));
+    return { session, data };
   });
 
   return (
