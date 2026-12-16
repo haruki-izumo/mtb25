@@ -155,3 +155,20 @@ Use a unique password of at least 16 characters and at most 72 UTF-8 bytes. Do n
 - All timestamps are stored in **UTC**
 - Status / sidebar group definitions live in `lib/status.ts`
 - See `docs/SPEC.md` for the full product and technical spec
+
+### Optional request diagnostics
+
+Set `MTB25_PERF_LOG=1` on a test or deployed service to enable one-line JSON
+diagnostics in the server logs. Leave it unset to disable them.
+
+- `mtb25.page_preparation`: Home and Applications render preparation. `authMs`
+  is the time that page waited for its shared render-session result; `dataMs`
+  includes database work and data shaping; `elapsedMs` is the overall preparation
+  span. These are not end-to-end browser, Proxy, or React rendering timings.
+- `mtb25.request_error`: unexpected errors caught by Next.js, with method,
+  framework route template, and phase only. Responses deliberately returned
+  with an error status and infrastructure errors may not appear in this stream.
+
+Compare repeated signed-in navigations with the same account and filters.
+The diagnostics do not log raw URLs, query strings, headers, sessions, applicant
+data, exception messages, or stacks. Disable the flag after the measurement window.
