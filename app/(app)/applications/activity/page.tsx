@@ -10,6 +10,7 @@ import { parseApplicationPage } from "@/lib/applications-data";
 import { applicationStatusStyle } from "@/lib/applications";
 import { countryFlag, shiftDateKey } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
+import { ProfileActivitySelect } from "./profile-select";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
@@ -60,9 +61,9 @@ export default async function ApplicationActivityPage({ searchParams }: { search
             <form key={profile.id + ":" + date} action="/applications/activity" method="get" className="flex flex-wrap items-end gap-3">
               <div className="min-w-[13rem] flex-1 sm:max-w-xs">
                 <label htmlFor="activity-profile" className={label}>Profile</label>
-                <select id="activity-profile" name="profileId" defaultValue={profile.id} className={cn(control, "mt-1 w-full")}>
+                <ProfileActivitySelect defaultValue={profile.id} reportDate={date} className={cn(control, "mt-1 w-full")}>
                   {profiles.map((entry) => <option key={entry.id} value={entry.id}>{countryFlag(entry.country)} {entry.code} · {entry.displayName}</option>)}
-                </select>
+                </ProfileActivitySelect>
               </div>
               <div>
                 <label htmlFor="activity-date" className={label}>Date</label>
