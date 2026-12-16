@@ -7,12 +7,14 @@ declare module "next-auth" {
       id: string;
       role: Role;
       avatarColor: string;
+      timezone?: string;
     } & DefaultSession["user"];
   }
 
   interface User {
     role: Role;
     avatarColor: string;
+    timezone?: string;
   }
 }
 
@@ -21,5 +23,6 @@ declare module "next-auth/jwt" {
     id?: string;
     role?: Role;
     avatarColor?: string;
+    timezone?: string;
   }
 }

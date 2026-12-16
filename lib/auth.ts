@@ -5,6 +5,15 @@ import { z } from "zod";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
+const sessionUserSelect = {
+  id: true,
+  role: true,
+  avatarColor: true,
+  name: true,
+  email: true,
+  timezone: true,
+} as const;
+
 const credentialsSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
@@ -16,6 +25,7 @@ export type SessionUser = {
   email?: string | null;
   role: Role;
   avatarColor: string;
+  timezone?: string;
 };
 
 declare module "next-auth" {
@@ -51,6 +61,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await prisma.user.findUnique({
           where: { email: parsed.data.email.toLowerCase() },
+          select: { ...sessionUserSelect, passwordHash: true },
         });
         if (!user) return null;
 
@@ -66,6 +77,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email,
           role: user.role,
           avatarColor: user.avatarColor,
+          timezone: user.timezone,
         };
       },
     }),
@@ -76,6 +88,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.id = user.id!;
         token.role = user.role;
         token.avatarColor = user.avatarColor;
+        token.timezone = user.timezone;
         return token;
       }
 
@@ -86,12 +99,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         typeof token.email === "string" ? token.email.toLowerCase() : undefined;
 
       const dbUser = tokenId
-        ? await prisma.user.findUnique({ where: { id: tokenId } })
+        ? await prisma.user.findUnique({ where: { id: tokenId }, select: sessionUserSelect })
         : null;
       const resolved =
         dbUser ??
         (tokenEmail
-          ? await prisma.user.findUnique({ where: { email: tokenEmail } })
+          ? await prisma.user.findUnique({ where: { email: tokenEmail }, select: sessionUserSelect })
           : null);
 
       if (!resolved) {
@@ -101,6 +114,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       token.id = resolved.id;
       token.role = resolved.role;
       token.avatarColor = resolved.avatarColor;
+      token.timezone = resolved.timezone;
       token.name = resolved.name;
       token.email = resolved.email;
       delete token.error;
@@ -125,6 +139,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           typeof token.email === "string" ? token.email : session.user.email,
         role: token.role as Role,
         avatarColor: String(token.avatarColor ?? "#2563eb"),
+        timezone: typeof token.timezone === "string" ? token.timezone : undefined,
       };
       return session;
     },

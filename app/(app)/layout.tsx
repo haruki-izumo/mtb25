@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { requireSession } from "@/lib/auth-helpers";
+import { requireRenderSession } from "@/lib/auth-helpers";
 
 export default async function AuthenticatedLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  await requireSession();
+  await requireRenderSession();
   return children;
 }

@@ -113,6 +113,27 @@ describe("Applications sidebar date counts", () => {
     expect(data.profiles.map((profile) => profile.applicationCount)).toEqual([2, 0, 0]);
   });
 
+  it("reuses the verified session timezone without another User query", async () => {
+    const data = await getApplicationsPageData({
+      userId: "u1",
+      role: "ADMIN",
+      timeZone: "America/Los_Angeles",
+      range: "custom",
+      from: "2026-12-15",
+      to: "2026-12-15",
+    });
+    expect(mocks.findUser).not.toHaveBeenCalled();
+    expect(data.timeZone).toBe("America/Los_Angeles");
+    expect(mocks.countApplications).toHaveBeenCalledWith({
+      where: {
+        createdAt: {
+          gte: new Date("2026-12-15T08:00:00.000Z"),
+          lte: new Date("2026-12-16T07:59:59.999Z"),
+        },
+      },
+    });
+  });
+
   it("fetches table fields without loading the generated résumé payload", async () => {
     await getApplicationsPageData({ userId: "u1", role: "ADMIN" });
 
