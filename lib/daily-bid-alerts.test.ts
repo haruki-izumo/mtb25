@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getMissedDailyBidPlans } from "./daily-bid-alerts";
 import { bidPlanCalendar, bidPlanTimeZone, dailyBidTargetSchema } from "./daily-bid-plan";
 
+import { getMemberBidPlanSettings } from "./member-bid-plan-settings";
+
 vi.mock("@/lib/prisma", async () => {
   const { PrismaClient } = await import("@prisma/client");
   return { prisma: new PrismaClient({ datasourceUrl: process.env.CHAT_TEST_DATABASE_URL || "postgresql://test:test@127.0.0.1:1/unused" }) };
@@ -26,7 +28,7 @@ describe("daily bid plan settings", () => {
 
 describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts on PostgreSQL", () => {
   const prefix = "bid_test_" + crypto.randomUUID();
-  const [manager, other] = ["manager", "other"].map((suffix) => prefix + suffix);
+  const [manager, other, coworker] = ["manager", "other", "coworker"].map((suffix) => prefix + suffix);
   const profiles = ["missed", "met", "future", "off", "outside"].map((suffix) => prefix + suffix);
   const [missed, met, future, off, outside] = profiles;
   const now = new Date("2026-11-02T05:30:00Z");
@@ -40,24 +42,26 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
 
   beforeAll(async () => {
     if (!safeDatabase()) throw new Error("Requires a disposable loopback _chat_test database.");
-    await prisma.user.createMany({ data: [manager, other].map((id) => ({
+    await prisma.user.createMany({ data: [manager, other, coworker].map((id) => ({
       id, name: id, email: id + "@example.invalid", passwordHash: "fixture-not-a-password", role: "MEMBER",
     })) });
     for (const id of profiles) {
       await prisma.profile.create({ data: {
         id, code: id, displayName: id, fullName: id, email: id + "@example.invalid",
         country: "US", timezone: "America/New_York", interviewerId: manager,
-        assignedMembers: { connect: { id: id === outside ? other : manager } },
+        assignedMembers: { connect: id === outside ? [{ id: other }] : id === missed ? [{ id: manager }, { id: coworker }] : [{ id: manager }] },
       } });
     }
-    await prisma.dailyBidPlan.createMany({ data: [
+    await prisma.memberDailyBidPlan.createMany({ data: [
       { profileId: missed, target: 4, effectiveFrom: dayStart },
       { profileId: missed, target: 0, effectiveFrom: todayStart },
       { profileId: met, target: 1, effectiveFrom: dayStart },
       { profileId: future, target: 8, effectiveFrom: todayStart },
       { profileId: off, target: 0, effectiveFrom: dayStart },
       { profileId: outside, target: 1, effectiveFrom: dayStart },
-    ] });
+      { profileId: missed, target: 3, effectiveFrom: dayStart, memberId: coworker },
+      { profileId: missed, target: 7, effectiveFrom: dayStart, memberId: other },
+    ].map((row) => ({ ...row, memberId: row.memberId ?? (row.profileId === outside ? other : manager) })) });
     await prisma.application.createMany({ data: [
       { profileId: missed, submitted: true, submittedAt: dayStart, createdAt: new Date("2026-10-28T15:00:00Z") },
       { profileId: missed, submitted: true, appliedAt: new Date("2026-11-01T06:30:00Z") },
@@ -65,29 +69,48 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
       { profileId: missed, submitted: true, submittedAt: todayStart, appliedAt: dayStart },
       { profileId: missed, submitted: false, appliedAt: dayStart },
       { profileId: met, submitted: true, submittedAt: dayStart },
-    ].map((row, i) => ({ ...row, company: "Synthetic " + i, jobTitle: "Synthetic role" })) });
+      { profileId: missed, submitted: true, submittedAt: dayStart, ownerId: coworker },
+      { profileId: missed, submitted: true, submittedAt: dayStart, ownerId: null },
+    ].map((row, i) => ({ ownerId: manager, ...row, company: "Synthetic " + i, jobTitle: "Synthetic role" })) });
   });
 
   afterAll(async () => {
     if (safeDatabase()) {
       await prisma.profile.deleteMany({ where: { id: { in: profiles } } });
-      await prisma.user.deleteMany({ where: { id: { in: [manager, other] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [manager, other, coworker] } } });
     }
     await prisma.$disconnect();
   });
 
   it("counts only submitted bids for a fully elapsed day against the original target", async () => {
     expect(await getMissedDailyBidPlans(manager, "MEMBER", now)).toEqual([
-      expect.objectContaining({ profileId: missed, target: 4, actual: 3, date: "2026-11-01" }),
+      expect.objectContaining({ profileId: missed, memberId: manager, target: 4, actual: 3, date: "2026-11-01" }),
     ]);
     expect(await getMissedDailyBidPlans(manager, "MEMBER", new Date(todayStart.getTime() - 1))).toEqual([]);
   });
 
   it("scopes zero-bid alerts to administrators and the assigned member, excluding interviewers", async () => {
-    expect(await getMissedDailyBidPlans("ignored-admin-id", "ADMIN", now)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ profileId: missed }), expect.objectContaining({ profileId: outside, actual: 0 })]),
-    );
+    const adminAlerts = await getMissedDailyBidPlans("ignored-admin-id", "ADMIN", now);
+    expect(adminAlerts.filter((a) => profiles.includes(a.profileId))).toHaveLength(3);
+    expect(adminAlerts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ profileId: missed, memberId: manager, actual: 3, target: 4 }),
+      expect.objectContaining({ profileId: missed, memberId: coworker, actual: 1, target: 3 }),
+      expect.objectContaining({ profileId: outside, memberId: other, actual: 0 }),
+    ]));
+    expect(await getMissedDailyBidPlans(coworker, "MEMBER", now)).toEqual([
+      expect.objectContaining({ profileId: missed, memberId: coworker, actual: 1, target: 3 }),
+    ]);
     expect(await getMissedDailyBidPlans(other, "MEMBER", now)).toEqual([expect.objectContaining({ profileId: outside, actual: 0 })]);
     expect(await getMissedDailyBidPlans(manager, "INTERVIEWER", now)).toEqual([]);
+  });
+
+  it("loads independent settings and preserves scheduled revisions without duplicating a member", async () => {
+    const settings = await getMemberBidPlanSettings(missed, "America/New_York", [
+      { id: manager, name: "Manager" }, { id: coworker, name: "Coworker" },
+    ], new Date(dayStart.getTime() + 1));
+    expect(settings.members).toEqual([
+      { memberId: manager, name: "Manager", currentTarget: 4, scheduled: { target: 0, date: "2026-11-02" } },
+      { memberId: coworker, name: "Coworker", currentTarget: 3, scheduled: null },
+    ]);
   });
 });

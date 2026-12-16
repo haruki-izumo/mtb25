@@ -243,13 +243,13 @@ export default async function HomePage() {
           <h3 className="text-sm font-semibold text-slate-900">Team updates</h3>
           <ul className="mt-4 space-y-3">
             {data.missedDailyBidPlans.map((plan) => (
-              <li key={plan.profileId} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+              <li key={JSON.stringify([plan.profileId, plan.memberId])} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                 <p className="text-sm font-semibold text-amber-950">Daily bid target missed</p>
                 <p className="mt-1 text-sm text-amber-950">
                   <Link href={`/profiles?id=${encodeURIComponent(plan.profileId)}&tab=settings`} className="font-medium underline">
                     {plan.profileLabel}
                   </Link>
-                  {": "}{plan.actual} of {plan.target} bids submitted on {plan.date} ({plan.timeZone}).
+                  {" · "}{session.user.id === plan.memberId ? "You" : plan.memberName}{": "}{plan.actual} of {plan.target} bids submitted on {plan.date} ({plan.timeZone}).
                 </p>
               </li>
             ))}
