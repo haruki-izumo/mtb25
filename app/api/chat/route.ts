@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { auth } from "@/lib/auth";
 import {
-  canUseMemberChat, chatIdSchema, getChatHistory, sendChatMessage, sendMessageSchema,
+  canUseMemberChat, changeChatMessage, changeMessageSchema, chatIdSchema, chatSearchSchema,
+  getChatHistory, getChatInbox, searchChat, sendChatMessage, sendMessageSchema,
 } from "@/lib/member-chat";
 
 function json<T>(data: T, status = 200) {
@@ -18,13 +20,32 @@ export async function GET(request: Request) {
   const account = await chatAccount();
   if (account.response) return account.response;
   const query = new URL(request.url).searchParams;
+  if (query.get("view") === "inbox") {
+    return unchangedOrJson(request, { peers: await getChatInbox(account.user.id) });
+  }
   const peer = chatIdSchema.safeParse(query.get("peer"));
   const before = query.get("before");
   if (!peer.success || (before !== null && !chatIdSchema.safeParse(before).success)) {
     return json({ error: "Invalid conversation request." }, 400);
   }
+  const term = query.get("q");
+  if (term !== null) {
+    const search = chatSearchSchema.safeParse(term);
+    if (!search.success) return json({ error: "Search for 2–100 characters." }, 400);
+    const results = await searchChat(account.user.id, peer.data, search.data);
+    return results ? json({ results }) : json({ error: "This conversation is unavailable." }, 404);
+  }
   const history = await getChatHistory(account.user.id, peer.data, before ?? undefined);
-  return history ? json(history) : json({ error: "This conversation is unavailable." }, 404);
+  return history ? unchangedOrJson(request, history) : json({ error: "This conversation is unavailable." }, 404);
+}
+
+function unchangedOrJson(request: Request, data: unknown) {
+  const serialized = JSON.stringify(data);
+  const etag = '"' + createHash("sha256").update(serialized).digest("base64url") + '"';
+  const headers = { "Cache-Control": "private, no-store", "Content-Type": "application/json", ETag: etag };
+  return request.headers.get("if-none-match") === etag
+    ? new Response(null, { status: 304, headers })
+    : new Response(serialized, { headers });
 }
 
 async function readJson(request: Request) {
@@ -52,13 +73,15 @@ async function readJson(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+function validMutation(request: Request) {
   // Browser requests from other origins cannot add this header without a
   // successful CORS preflight. This endpoint does not enable CORS.
-  if (request.headers.get("x-member-chat") !== "1" ||
-      !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
-    return json({ error: "Invalid message request." }, 403);
-  }
+  return request.headers.get("x-member-chat") === "1" &&
+    /^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "");
+}
+
+export async function POST(request: Request) {
+  if (!validMutation(request)) return json({ error: "Invalid message request." }, 403);
   const account = await chatAccount();
   if (account.response) return account.response;
   const parsed = sendMessageSchema.safeParse(await readJson(request));
@@ -72,5 +95,22 @@ export async function POST(request: Request) {
       return json({ error: "The conversation changed. Please try again." }, 409);
     }
     return json({ error: "Could not send this message. Please try again." }, 500);
+  }
+}
+
+export async function PATCH(request: Request) {
+  if (!validMutation(request)) return json({ error: "Invalid message request." }, 403);
+  const account = await chatAccount();
+  if (account.response) return account.response;
+  const parsed = changeMessageSchema.safeParse(await readJson(request));
+  if (!parsed.success) return json({ error: "Invalid message change." }, 400);
+  try {
+    const changed = await changeChatMessage(account.user.id, parsed.data);
+    return changed ? json(changed) : json({ error: "This message is unavailable." }, 404);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") {
+      return json({ error: "The conversation changed. Please try again." }, 409);
+    }
+    return json({ error: "Could not update this message. Please try again." }, 500);
   }
 }
