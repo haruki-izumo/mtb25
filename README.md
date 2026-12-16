@@ -197,3 +197,24 @@ members total. New members only see messages sent after joining. Leaving a
 group removes access; if the manager leaves, the longest-standing eligible
 remaining member takes over. Groups use per-member unread counts and the same
 message actions as direct chat, but do not expose individual read receipts.
+
+### Install Interview Manager on Windows and enable chat alerts
+
+Open **Chat** in Edge or Chrome, then use the browser’s install control to
+install Interview Manager. Pin it to the taskbar. Open **Desktop alerts** and
+select **Enable notifications** on each device. Alerts are opt-in, contain no
+sender names or message text, and open Chat. Windows or browser notification
+settings can suppress alerts. The badge shows combined group and direct
+unread counts. It refreshes when Chat is open or a push arrives; reading on
+another device while this app is closed is reflected at the next refresh.
+
+Browser push must be configured on the server first. Generate one persistent
+VAPID key pair with `npx --no-install web-push generate-vapid-keys`. Set
+`MTB25_PUSH_SUBJECT` to an operational `mailto:` contact, and save
+`MTB25_PUSH_PUBLIC_KEY` and `MTB25_PUSH_PRIVATE_KEY` in Render environment
+variables. Never commit or expose the private key. Use separate keys in
+development and production. Keep the production keys stable: rotating them
+requires devices to re-enable notifications. Run the chat push migration with
+the normal deployment. Installation and the in-app unread badge do not need
+VAPID configuration; background alerts do. Push delivery is best-effort and
+does not block message sends. The service worker never caches private content.
