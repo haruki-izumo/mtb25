@@ -65,6 +65,7 @@ export default async function ApplicationsPage({
           pageCount={data.pageCount}
           firstRow={data.firstRow}
           timeZone={data.timeZone}
+          profileId={data.profileId}
           readOnly={session.user.role === "INTERVIEWER"}
         />
       </Suspense>

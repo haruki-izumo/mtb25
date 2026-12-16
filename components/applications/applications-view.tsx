@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ExternalLink, FileText } from "lucide-react";
+import { ChartNoAxesColumn, ExternalLink, FileText } from "lucide-react";
 import type { ApplicationStatus } from "@prisma/client";
 import { updateApplicationStatus } from "@/app/actions/applications";
 import {
@@ -11,6 +11,7 @@ import {
   applicationStatusStyle,
 } from "@/lib/applications";
 import { applicationsHref } from "@/lib/applications-navigation";
+import { activityHref } from "@/lib/application-activity-navigation";
 import { countryFlag } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,7 @@ export function ApplicationsView({
   pageCount,
   firstRow,
   timeZone,
+  profileId,
   readOnly,
 }: {
   applications: ApplicationRow[];
@@ -57,6 +59,7 @@ export function ApplicationsView({
   pageCount: number;
   firstRow: number;
   timeZone: string;
+  profileId: string | null;
   readOnly: boolean;
 }) {
   const router = useRouter();
@@ -95,6 +98,11 @@ export function ApplicationsView({
             {totalCount} from the resume extension
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Link href={activityHref({ profileId })} prefetch={false}
+          className="inline-flex h-9 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-800 hover:bg-blue-100">
+          <ChartNoAxesColumn aria-hidden="true" className="size-4" /> Hourly activity
+        </Link>
         <input
           key={searchParams.get("q") || ""}
           type="search"
@@ -107,6 +115,7 @@ export function ApplicationsView({
           }}
           className="h-9 min-w-[220px] rounded-xl border border-slate-200 bg-white px-3 text-sm"
         />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
