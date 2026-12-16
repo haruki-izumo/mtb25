@@ -94,6 +94,7 @@ model User {
 
   sentChatMessages     ChatMessage[] @relation("ChatSender")
   receivedChatMessages ChatMessage[] @relation("ChatRecipient")
+  chatReactions        ChatReaction[]
 
   availabilityRules     UserAvailabilityRule[]
   availabilityOverrides UserAvailabilityOverride[]
@@ -512,9 +513,30 @@ model ChatMessage {
   body        String   @db.VarChar(4000)
   createdAt   DateTime @default(now())
 
+  readAt      DateTime?
+  editedAt    DateTime?
+  deletedAt   DateTime?
+  replyToId   String?
+  replyTo     ChatMessage? @relation("ChatReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies     ChatMessage[] @relation("ChatReplies")
+  reactions   ChatReaction[]
+
   sender    User @relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient User @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([senderId, recipientId, createdAt, id])
   @@index([recipientId])
+  @@index([recipientId, senderId, readAt])
+  @@index([replyToId])
+}
+
+model ChatReaction {
+  messageId String
+  memberId  String
+  emoji     String @db.VarChar(16)
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  member    User        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, memberId])
+  @@index([memberId])
 }

@@ -180,8 +180,12 @@ your assigned team. Only the two participants can access a conversation in the
 app, and both must still belong to the same team. Interviewer accounts and
 accounts without a team do not have access. Chat never uses applicant records.
 
-The open conversation checks for messages every 8 seconds while the tab is
-visible. Older messages load on demand. No email, push, attachments, or
+The inbox sorts active conversations by most recent message and shows unread
+counts and previews. Inside a conversation, members can reply, react, search
+messages, edit or delete their own messages, and see when the recipient opens
+the latest messages. Chat history is paginated. Checking for updates runs only
+on the Chat page when the tab is visible: every 8 seconds for an open
+conversation and every 15 seconds for the inbox. No email, push, attachments, or
 external messaging provider is used. Messages live in the app database and are
 deleted when either account is deleted. This is not end-to-end encryption.
 The additive chat migration is applied by the existing production start command

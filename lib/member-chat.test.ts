@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { canUseMemberChat, getChatHistory, listChatPeers, sendChatMessage, sendMessageSchema } from "./member-chat";
+import { canUseMemberChat, changeChatMessage, changeMessageSchema, getChatHistory, getChatInbox, listChatPeers, searchChat, sendChatMessage, sendMessageSchema } from "./member-chat";
 import { prisma } from "@/lib/prisma";
 
 vi.mock("@/lib/prisma", async () => {
@@ -97,6 +97,50 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("member chat with PostgreSQ
     const previous = await getChatHistory(alice, coworker, recent?.olderCursor ?? undefined);
     expect(previous?.messages.map((message) => message.body)).toEqual(["Message 0"]);
     expect(previous?.olderCursor).toBeNull();
+  });
+
+  it("tracks unread per teammate and only lets the recipient mark it read", async () => {
+    const sent = (await sendChatMessage(coworker, { peerId: bob, body: "Unread check" }))!;
+    const summary = (await getChatInbox(bob)).find((p) => p.id === coworker);
+    expect(summary).toMatchObject({ preview: "Unread check", unread: 1, latestFromMe: false });
+    expect((await getChatInbox(bob)).map(({ id }) => id)).not.toContain(outsider);
+    expect(await changeChatMessage(coworker, { peerId: bob, action: "read", messageId: sent.id })).toBeNull();
+    expect(await changeChatMessage(bob, { peerId: coworker, action: "read", messageId: sent.id })).not.toBeNull();
+    expect((await getChatInbox(bob)).find((p) => p.id === coworker)?.unread).toBe(0);
+    expect((await getChatHistory(coworker, bob))?.messages.find((m) => m.id === sent.id)?.readAt).toBeInstanceOf(Date);
+  });
+
+  it("allows replies only inside the same conversation and edits/deletes only by the author", async () => {
+    const sent = (await sendChatMessage(alice, { peerId: bob, body: "Unique original text" }))!;
+    expect(await sendChatMessage(coworker, { peerId: bob, body: "Wrong conversation", replyToId: sent.id })).toBeNull();
+    const reply = (await sendChatMessage(bob, { peerId: alice, body: "Reply test", replyToId: sent.id }))!;
+    expect(reply.replyTo?.body).toBe("Unique original text");
+    expect(await changeChatMessage(bob, { peerId: alice, action: "edit", messageId: sent.id, body: "Unauthorized" })).toBeNull();
+    expect(await changeChatMessage(bob, { peerId: alice, action: "delete", messageId: sent.id })).toBeNull();
+    await changeChatMessage(alice, { peerId: bob, action: "edit", messageId: sent.id, body: "Revised text" });
+    expect((await getChatHistory(bob, alice))?.messages.find((m) => m.id === reply.id)?.replyTo?.body).toBe("Revised text");
+    await changeChatMessage(alice, { peerId: bob, action: "delete", messageId: sent.id });
+    expect((await getChatHistory(bob, alice))?.messages.find((m) => m.id === reply.id)?.replyTo).toMatchObject({ body: "", deletedAt: expect.any(Date) });
+    expect(await searchChat(bob, alice, "Revised text")).toEqual([]);
+  });
+
+  it("isolates search and treats percent and underscore as literal text", async () => {
+    const target = await sendChatMessage(alice, { peerId: bob, body: "release 45%_done" });
+    await sendChatMessage(alice, { peerId: bob, body: "release 45xyzdone" });
+    expect((await searchChat(bob, alice, "%_done"))?.map(({ id }) => id)).toEqual([target?.id]);
+    expect(await searchChat(coworker, alice, "%_done")).toEqual([]);
+    expect(await searchChat(outsider, alice, "%_done")).toBeNull();
+  });
+
+  it("allows one reaction per participant and rejects invalid or foreign reactions", async () => {
+    const item = (await sendChatMessage(alice, { peerId: bob, body: "React test" }))!;
+    expect(changeMessageSchema.safeParse({ action: "react", peerId: bob, messageId: item.id, emoji: "arbitrary" }).success).toBe(false);
+    expect(await changeChatMessage(coworker, { action: "react", peerId: bob, messageId: item.id, emoji: "👍" })).toBeNull();
+    await changeChatMessage(bob, { action: "react", peerId: alice, messageId: item.id, emoji: "👍" });
+    await changeChatMessage(bob, { action: "react", peerId: alice, messageId: item.id, emoji: "❤️" });
+    expect((await getChatHistory(alice, bob))?.messages.find((m) => m.id === item.id)?.reactions).toEqual([{ memberId: bob, emoji: "❤️" }]);
+    await changeChatMessage(bob, { action: "react", peerId: alice, messageId: item.id, emoji: null });
+    expect((await getChatHistory(alice, bob))?.messages.find((m) => m.id === item.id)?.reactions).toEqual([]);
   });
 
   it("revokes conversation access after a team change", async () => {
