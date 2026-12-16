@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { getMissedDailyBidPlans } from "./daily-bid-alerts";
+import { bidPlanCalendar, bidPlanTimeZone, dailyBidTargetSchema } from "./daily-bid-plan";
+
+vi.mock("@/lib/prisma", async () => {
+  const { PrismaClient } = await import("@prisma/client");
+  return { prisma: new PrismaClient({ datasourceUrl: process.env.CHAT_TEST_DATABASE_URL || "postgresql://test:test@127.0.0.1:1/unused" }) };
+});
+
+describe("daily bid plan settings", () => {
+  it("allows zero to disable, and only bounded whole-number targets", () => {
+    for (const n of [0, 1, 10_000]) expect(dailyBidTargetSchema.safeParse(n).success).toBe(true);
+    for (const n of [-1, 1.1, 10_001, NaN, "3"]) expect(dailyBidTargetSchema.safeParse(n).success).toBe(false);
+  });
+
+  it("uses the profile calendar across midnight and daylight saving", () => {
+    const day = bidPlanCalendar(new Date("2026-11-02T05:30:00Z"), "America/New_York");
+    expect(day.yesterday).toBe("2026-11-01");
+    expect(day.yesterdayStart.toISOString()).toBe("2026-11-01T04:00:00.000Z");
+    expect(day.todayStart.toISOString()).toBe("2026-11-02T05:00:00.000Z");
+    expect(day.tomorrowStart.toISOString()).toBe("2026-11-03T05:00:00.000Z");
+    expect(bidPlanTimeZone("not a timezone")).toBe("America/New_York");
+  });
+});
+
+describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts on PostgreSQL", () => {
+  const prefix = "bid_test_" + crypto.randomUUID();
+  const [manager, other] = ["manager", "other"].map((suffix) => prefix + suffix);
+  const profiles = ["missed", "met", "future", "off", "outside"].map((suffix) => prefix + suffix);
+  const [missed, met, future, off, outside] = profiles;
+  const now = new Date("2026-11-02T05:30:00Z");
+  const dayStart = new Date("2026-11-01T04:00:00Z");
+  const todayStart = new Date("2026-11-02T05:00:00Z");
+
+  function safeDatabase() {
+    const url = new URL(process.env.CHAT_TEST_DATABASE_URL!);
+    return ["127.0.0.1", "localhost"].includes(url.hostname) && url.pathname.endsWith("_chat_test");
+  }
+
+  beforeAll(async () => {
+    if (!safeDatabase()) throw new Error("Requires a disposable loopback _chat_test database.");
+    await prisma.user.createMany({ data: [manager, other].map((id) => ({
+      id, name: id, email: id + "@example.invalid", passwordHash: "fixture-not-a-password", role: "MEMBER",
+    })) });
+    for (const id of profiles) {
+      await prisma.profile.create({ data: {
+        id, code: id, displayName: id, fullName: id, email: id + "@example.invalid",
+        country: "US", timezone: "America/New_York", interviewerId: manager,
+        assignedMembers: { connect: { id: id === outside ? other : manager } },
+      } });
+    }
+    await prisma.dailyBidPlan.createMany({ data: [
+      { profileId: missed, target: 4, effectiveFrom: dayStart },
+      { profileId: missed, target: 0, effectiveFrom: todayStart },
+      { profileId: met, target: 1, effectiveFrom: dayStart },
+      { profileId: future, target: 8, effectiveFrom: todayStart },
+      { profileId: off, target: 0, effectiveFrom: dayStart },
+      { profileId: outside, target: 1, effectiveFrom: dayStart },
+    ] });
+    await prisma.application.createMany({ data: [
+      { profileId: missed, submitted: true, submittedAt: dayStart, createdAt: new Date("2026-10-28T15:00:00Z") },
+      { profileId: missed, submitted: true, appliedAt: new Date("2026-11-01T06:30:00Z") },
+      { profileId: missed, submitted: true, createdAt: new Date(todayStart.getTime() - 1) },
+      { profileId: missed, submitted: true, submittedAt: todayStart, appliedAt: dayStart },
+      { profileId: missed, submitted: false, appliedAt: dayStart },
+      { profileId: met, submitted: true, submittedAt: dayStart },
+    ].map((row, i) => ({ ...row, company: "Synthetic " + i, jobTitle: "Synthetic role" })) });
+  });
+
+  afterAll(async () => {
+    if (safeDatabase()) {
+      await prisma.profile.deleteMany({ where: { id: { in: profiles } } });
+      await prisma.user.deleteMany({ where: { id: { in: [manager, other] } } });
+    }
+    await prisma.$disconnect();
+  });
+
+  it("counts only submitted bids for a fully elapsed day against the original target", async () => {
+    expect(await getMissedDailyBidPlans(manager, "MEMBER", now)).toEqual([
+      expect.objectContaining({ profileId: missed, target: 4, actual: 3, date: "2026-11-01" }),
+    ]);
+    expect(await getMissedDailyBidPlans(manager, "MEMBER", new Date(todayStart.getTime() - 1))).toEqual([]);
+  });
+
+  it("scopes zero-bid alerts to administrators and the assigned member, excluding interviewers", async () => {
+    expect(await getMissedDailyBidPlans("ignored-admin-id", "ADMIN", now)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ profileId: missed }), expect.objectContaining({ profileId: outside, actual: 0 })]),
+    );
+    expect(await getMissedDailyBidPlans(other, "MEMBER", now)).toEqual([expect.objectContaining({ profileId: outside, actual: 0 })]);
+    expect(await getMissedDailyBidPlans(manager, "INTERVIEWER", now)).toEqual([]);
+  });
+});

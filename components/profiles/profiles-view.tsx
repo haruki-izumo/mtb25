@@ -21,6 +21,7 @@ import {
   updateProfileEducation,
   updateProfileExperience,
 } from "@/app/actions/profiles";
+import { DailyBidPlan } from "@/components/profiles/daily-bid-plan";
 import { CountrySelect } from "@/components/profiles/country-select";
 import {
   ResumeStylePicker,
@@ -108,6 +109,11 @@ type ProfileFormValues = {
 
 type Detail = {
   id: string;
+  bidPlan: {
+    timeZone: string;
+    currentTarget: number;
+    scheduled: { target: number; date: string } | null;
+  } | null;
   code: string;
   displayName: string;
   fullName: string;
@@ -547,6 +553,7 @@ export function ProfilesView({
 
               {tab === "settings" ? (
                 <div className="space-y-3 text-sm text-slate-600">
+                  {detail.bidPlan && <DailyBidPlan key={detail.id} profileId={detail.id} canEdit={isAdmin} {...detail.bidPlan} />}
                   {readOnly ? null : (
                     <ResumeStylePicker
                       key={detail.id}

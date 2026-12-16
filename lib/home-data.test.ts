@@ -15,6 +15,8 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/daily-bid-alerts", () => ({ getMissedDailyBidPlans: async () => [] }));
+
 import { getHomeDashboardData } from "@/lib/home-data";
 
 const timeZone = "America/New_York";

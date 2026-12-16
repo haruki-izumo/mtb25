@@ -1,4 +1,5 @@
 import type { Role } from "@prisma/client";
+import { getMissedDailyBidPlans } from "@/lib/daily-bid-alerts";
 import { prisma } from "@/lib/prisma";
 import { profileAccessWhere } from "@/lib/access";
 import { roundNeedsUpdate } from "@/lib/rounds";
@@ -26,6 +27,7 @@ export async function getHomeDashboardData(
     thisWeekRounds,
     prevWeekRounds,
     announcements,
+    missedDailyBidPlans,
   ] = await Promise.all([
     prisma.interviewProcess.findMany({
       where: processWhere,
@@ -95,6 +97,7 @@ export async function getHomeDashboardData(
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
+    getMissedDailyBidPlans(userId, role, now),
   ]);
 
   const upcomingStatuses = new Set(getStatusesInGroup("UPCOMING"));
@@ -173,6 +176,7 @@ export async function getHomeDashboardData(
         profileLabel: `${r.process.profile.code}.${r.process.profile.displayName}`,
       })),
     },
+    missedDailyBidPlans,
     announcements: announcements.map((a) => ({
       id: a.id,
       title: a.title,

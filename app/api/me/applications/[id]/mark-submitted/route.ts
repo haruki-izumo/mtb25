@@ -14,19 +14,16 @@ export async function POST(
     const user = await requireExtensionUser(req);
     const { id } = await ctx.params;
     const body = (await req.json().catch(() => ({}))) as { submitted?: boolean };
-    const app = await prisma.application.findFirst({
-      where: {
-        id,
-        ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }),
-      },
+    const scope = { id, ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }) };
+    const submitted = Boolean(body.submitted);
+    // Keep the first submission time on retries; clear it if the user unmarks it.
+    const changed = await prisma.application.updateMany({
+      where: { ...scope, submitted: !submitted },
+      data: { submitted, submittedAt: submitted ? new Date() : null },
     });
-    if (!app) {
+    if (!changed.count && !await prisma.application.findFirst({ where: scope, select: { id: true } })) {
       return jsonError(Object.assign(new Error("Not found"), { status: 404 }));
     }
-    await prisma.application.update({
-      where: { id },
-      data: { submitted: Boolean(body.submitted) },
-    });
     return jsonOk({ ok: true });
   } catch (err) {
     return jsonError(err, 401);
