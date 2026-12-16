@@ -57,17 +57,17 @@ export default async function ApplicationActivityPage({ searchParams }: { search
 
         {!profile ? <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-700">No profiles are available to report on.</p> : <>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <form action="/applications/activity" method="get" className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[13rem] flex-1 sm:max-w-xs">
-                <span className={label}>Profile</span>
-                <select name="profileId" defaultValue={profile.id} className={cn(control, "mt-1 w-full")}>
+            <form key={profile.id + ":" + date} action="/applications/activity" method="get" className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[13rem] flex-1 sm:max-w-xs">
+                <label htmlFor="activity-profile" className={label}>Profile</label>
+                <select id="activity-profile" name="profileId" defaultValue={profile.id} className={cn(control, "mt-1 w-full")}>
                   {profiles.map((entry) => <option key={entry.id} value={entry.id}>{countryFlag(entry.country)} {entry.code} · {entry.displayName}</option>)}
                 </select>
-              </label>
-              <label>
-                <span className={label}>Date</span>
-                <input type="date" name="date" defaultValue={date} min="1900-01-01" max="2199-12-31" required className={cn(control, "mt-1")} />
-              </label>
+              </div>
+              <div>
+                <label htmlFor="activity-date" className={label}>Date</label>
+                <input id="activity-date" type="date" name="date" defaultValue={date} min="1900-01-01" max="2199-12-31" required className={cn(control, "mt-1")} />
+              </div>
               <button type="submit" className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">View day</button>
               <nav className="flex flex-wrap gap-1.5" aria-label="Change activity day">
                 <Link prefetch={false} aria-label="Previous day" href={activityHref({ profileId, date: shiftDateKey(date, -1) })} className={control}><ChevronLeft className="size-4" aria-hidden="true" /></Link>
