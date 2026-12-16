@@ -3,6 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { changePassword, updateTimezone } from "@/app/actions/settings";
 import { signOut } from "next-auth/react";
+import { disconnectDesktopOnSignOut } from "@/components/chat/desktop-chat-controls";
 import { TIMEZONE_OPTIONS } from "@/lib/timezone";
 
 const TIMEZONES: readonly string[] = TIMEZONE_OPTIONS;
@@ -137,7 +138,10 @@ export function SettingsForm({
 
       <button
         type="button"
-        onClick={() => signOut({ callbackUrl: "/login" })}
+        onClick={async () => {
+          await disconnectDesktopOnSignOut();
+          await signOut({ callbackUrl: "/login" });
+        }}
         className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
         Sign out
