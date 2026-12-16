@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, MoreHorizontal, Search, Send, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DesktopChatControls } from "@/components/chat/desktop-chat-controls";
 
 type GroupFields = { memberCount: number; canManage: boolean };
 type Peer = {
@@ -136,9 +137,12 @@ export function MemberChat({ viewerId, peers: initial, groups: initialGroups }: 
   const unreadTotal = entries.reduce((sum, entry) => sum + entry.unread, 0);
   return (
     <div className="mx-auto max-w-[86rem]">
-      <div className="mb-3 hidden items-baseline gap-2 md:flex">
-        <h1 className="text-xl font-semibold text-slate-950">Messages</h1>
-        <span className="text-sm text-slate-600">Private team chat</span>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="hidden items-baseline gap-2 md:flex">
+          <h1 className="text-xl font-semibold text-slate-950">Messages</h1>
+          <span className="text-sm text-slate-600">Private team chat</span>
+        </div>
+        <div className="ml-auto"><DesktopChatControls unread={unreadTotal} refresh={refreshInbox} /></div>
       </div>
       <div className="grid min-h-[65dvh] grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:h-[calc(100dvh-7rem)] md:grid-cols-[minmax(15rem,0.9fr)_minmax(0,2fr)]">
         <aside aria-label="Conversations" className={cn("min-h-0 min-w-0 flex-col bg-white md:flex md:border-r md:border-slate-200", selected ? "hidden" : "flex")}>
