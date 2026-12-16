@@ -9,6 +9,8 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "Interview Manager",
+  manifest: "/chat-app/manifest.webmanifest",
+  icons: { icon: "/chat-app/icon-192.png" },
   description:
     "Internal app for managing job interviews across candidate profiles",
 };

@@ -44,6 +44,6 @@ export const config = {
   // Exclude /api/* so Auth.js does not consume the extension's Bearer JWT
   // (Authorization header). Extension + NextAuth API routes handle their own auth.
   matcher: [
-    "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|chat-app/|chat-worker\\.js$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
