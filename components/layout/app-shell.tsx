@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { IconRail } from "@/components/layout/icon-rail";
 import { ResponsiveSidebar } from "@/components/layout/responsive-sidebar";
-import { requireSession } from "@/lib/auth-helpers";
+import { requireRenderSession } from "@/lib/auth-helpers";
 
 export async function AppShell({
   sidebar,
@@ -10,7 +10,7 @@ export async function AppShell({
   sidebar?: ReactNode;
   children: ReactNode;
 }) {
-  const session = await requireSession();
+  const session = await requireRenderSession();
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-100">
       <IconRail role={session.user.role} />
