@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FolderKanban,
   Home,
+  MessageSquare,
   Settings,
   Users,
   UserRound,
@@ -30,6 +31,7 @@ export const PRIMARY_NAV: NavItem[] = [
 
 export const SECONDARY_NAV: NavItem[] = [
   { href: "/profiles", label: "Profile", icon: UserRound },
+  { href: "/chat", label: "Chat", icon: MessageSquare },
   { href: "/team", label: "My Team", icon: Users },
 ];
 

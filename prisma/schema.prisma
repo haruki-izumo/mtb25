@@ -92,6 +92,9 @@ model User {
   bookedRounds         Round[]            @relation("RoundBookedBy")
   ownedApplications    Application[]      @relation("ApplicationOwner")
 
+  sentChatMessages     ChatMessage[] @relation("ChatSender")
+  receivedChatMessages ChatMessage[] @relation("ChatRecipient")
+
   availabilityRules     UserAvailabilityRule[]
   availabilityOverrides UserAvailabilityOverride[]
 
@@ -500,4 +503,18 @@ model StoredFile {
   size        Int
   data        Bytes
   createdAt   DateTime @default(now())
+}
+
+model ChatMessage {
+  id          String   @id @default(cuid())
+  senderId    String
+  recipientId String
+  body        String   @db.VarChar(4000)
+  createdAt   DateTime @default(now())
+
+  sender    User @relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId, createdAt, id])
+  @@index([recipientId])
 }

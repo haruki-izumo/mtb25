@@ -172,3 +172,17 @@ diagnostics in the server logs. Leave it unset to disable them.
 Compare repeated signed-in navigations with the same account and filters.
 The diagnostics do not log raw URLs, query strings, headers, sessions, applicant
 data, exception messages, or stacks. Disable the flag after the measurement window.
+
+### Member chat
+
+Open **Chat** in the sidebar to send a direct message to an admin or member in
+your assigned team. Only the two participants can access a conversation in the
+app, and both must still belong to the same team. Interviewer accounts and
+accounts without a team do not have access. Chat never uses applicant records.
+
+The open conversation checks for messages every 8 seconds while the tab is
+visible. Older messages load on demand. No email, push, attachments, or
+external messaging provider is used. Messages live in the app database and are
+deleted when either account is deleted. This is not end-to-end encryption.
+The additive chat migration is applied by the existing production start command
+(`prisma migrate deploy`); apply it to your local database before testing.

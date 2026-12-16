@@ -57,7 +57,7 @@ export function IconRail({ role }: { role: AppRole }) {
     ? PRIMARY_NAV.filter((item) => item.href !== "/projects")
     : PRIMARY_NAV;
   const secondaryNav = isInterviewer
-    ? SECONDARY_NAV.filter((item) => item.href !== "/team")
+    ? SECONDARY_NAV.filter((item) => item.href !== "/team" && item.href !== "/chat")
     : SECONDARY_NAV;
 
   return (
