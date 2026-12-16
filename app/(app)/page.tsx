@@ -13,9 +13,10 @@ import { formatInTimeZone } from "date-fns-tz";
 import { AppShell } from "@/components/layout/app-shell";
 import { LiveClock } from "@/components/home/live-clock";
 import { CountdownCard } from "@/components/home/countdown-card";
-import { requireSession } from "@/lib/auth-helpers";
+import { requireRenderSession } from "@/lib/auth-helpers";
 import { getHomeDashboardData } from "@/lib/home-data";
-import { getPreferredTimezone } from "@/app/actions/settings";
+import { DEFAULT_TIMEZONE } from "@/lib/timezone";
+import { timePagePreparation } from "@/lib/request-timing";
 import { cn } from "@/lib/utils";
 
 const QUICK_LINKS = [
@@ -34,13 +35,14 @@ function DeltaArrow({ value }: { value: number | null }) {
 }
 
 export default async function HomePage() {
-  const session = await requireSession();
-  const timeZone = await getPreferredTimezone();
-  const data = await getHomeDashboardData(
-    session.user.id,
-    session.user.role,
-    timeZone,
-  );
+  const { session, data, timeZone } = await timePagePreparation("/", async (phase) => {
+    const session = await phase("auth", requireRenderSession);
+    const timeZone = session.user.timezone || DEFAULT_TIMEZONE;
+    const data = await phase("data", () =>
+      getHomeDashboardData(session.user.id, session.user.role, timeZone),
+    );
+    return { session, data, timeZone };
+  });
 
   const progress =
     data.todayMeetings.total === 0
