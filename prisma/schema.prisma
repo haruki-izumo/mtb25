@@ -159,8 +159,19 @@ model Profile {
   processes              InterviewProcess[]
   applications           Application[]
   apiKeys                ProfileApiKey[]
+  dailyBidPlans          DailyBidPlan[]
 
   @@index([interviewerId])
+}
+
+/// A target change applies from the next full day in the profile's timezone.
+model DailyBidPlan {
+  profileId     String
+  effectiveFrom DateTime
+  target         Int
+  profile        Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, effectiveFrom])
 }
 
 model ProfileApiKey {
@@ -314,6 +325,7 @@ model Application {
   appliedAt      DateTime?
   applied        Boolean           @default(true)
   submitted      Boolean           @default(false)
+  submittedAt    DateTime?
   mode           String?
   resumeTemplate String?
   keyPreview     String?
