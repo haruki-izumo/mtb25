@@ -2,9 +2,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ProfilesSidebar } from "@/components/profiles/profiles-sidebar";
 import { ProfilesView } from "@/components/profiles/profiles-view";
-import { formatInTimeZone } from "date-fns-tz";
-import { bidPlanTimeZone } from "@/lib/daily-bid-plan";
-import { prisma } from "@/lib/prisma";
+import { getMemberBidPlanSettings } from "@/lib/member-bid-plan-settings";
 import { requireSession } from "@/lib/auth-helpers";
 import { normalizeTemplateId, RESUME_TEMPLATES } from "@/lib/rb5/pdf";
 import {
@@ -46,28 +44,14 @@ export default async function ProfilesPage({
     ? await getProfileDetail(session.user.id, session.user.role, detailId)
     : null;
 
-  const now = new Date();
-  const bidTimeZone = rawDetail ? bidPlanTimeZone(rawDetail.timezone) : null;
-  const bidPlan = rawDetail && bidTimeZone && !isInterviewer && first(sp.tab) === "settings"
-    ? await Promise.all([
-        prisma.dailyBidPlan.findFirst({
-          where: { profileId: rawDetail.id, effectiveFrom: { lte: now } },
-          orderBy: { effectiveFrom: "desc" },
-          select: { target: true },
-        }),
-        prisma.dailyBidPlan.findFirst({
-          where: { profileId: rawDetail.id, effectiveFrom: { gt: now } },
-          orderBy: { effectiveFrom: "asc" },
-          select: { target: true, effectiveFrom: true },
-        }),
-      ]).then(([current, next]) => ({
-        timeZone: bidTimeZone,
-        currentTarget: current?.target ?? 0,
-        scheduled: next ? {
-          target: next.target,
-          date: formatInTimeZone(next.effectiveFrom, bidTimeZone, "yyyy-MM-dd"),
-        } : null,
-      }))
+  const bidPlan = rawDetail && !isInterviewer && first(sp.tab) === "settings"
+    ? await getMemberBidPlanSettings(
+        rawDetail.id,
+        rawDetail.timezone,
+        session.user.role === "ADMIN"
+          ? assignableMembers.filter((m) => rawDetail.assignedMembers.some((assigned) => assigned.id === m.id))
+          : rawDetail.assignedMembers.filter((m) => m.id === session.user.id),
+      )
     : null;
 
   const detail = rawDetail
