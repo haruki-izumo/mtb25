@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { after } from "next/server";
+import { desktopPublicKey, sendChatDesktopPush } from "@/lib/chat-desktop";
 import { auth } from "@/lib/auth";
 import {
   canUseMemberChat, changeChatMessage, changeMessageSchema, chatIdSchema, chatSearchSchema,
@@ -107,11 +109,13 @@ export async function POST(request: Request) {
         return created ? json({ group: created }, 201) : json({ error: "Choose at least two eligible teammates." }, 400);
       }
       const message = await sendGroupChatMessage(account.user.id, grouped.data);
+      if (message && desktopPublicKey()) after(() => sendChatDesktopPush(message.id));
       return message ? json({ message }, 201) : json({ error: "This conversation is unavailable." }, 404);
     }
     const parsed = sendMessageSchema.safeParse(input);
     if (!parsed.success) return json({ error: "Invalid chat request. Check the message or group details." }, 400);
     const message = await sendChatMessage(account.user.id, parsed.data);
+    if (message && desktopPublicKey()) after(() => sendChatDesktopPush(message.id));
     return message ? json({ message }, 201) : json({ error: "This conversation is unavailable." }, 404);
   } catch (error) {
     // Don't expose the body or database exception in the response or app logs.
