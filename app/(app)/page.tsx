@@ -242,7 +242,18 @@ export default async function HomePage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-slate-900">Team updates</h3>
           <ul className="mt-4 space-y-3">
-            {data.announcements.length === 0 ? (
+            {data.missedDailyBidPlans.map((plan) => (
+              <li key={plan.profileId} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <p className="text-sm font-semibold text-amber-950">Daily bid target missed</p>
+                <p className="mt-1 text-sm text-amber-950">
+                  <Link href={`/profiles?id=${encodeURIComponent(plan.profileId)}&tab=settings`} className="font-medium underline">
+                    {plan.profileLabel}
+                  </Link>
+                  {": "}{plan.actual} of {plan.target} bids submitted on {plan.date} ({plan.timeZone}).
+                </p>
+              </li>
+            ))}
+            {data.announcements.length === 0 && data.missedDailyBidPlans.length === 0 ? (
               <li className="text-sm text-slate-500">No announcements yet</li>
             ) : (
               data.announcements.map((a) => (
