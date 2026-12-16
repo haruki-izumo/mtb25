@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { auth } from "@/lib/auth";
@@ -10,6 +11,10 @@ export async function requireSession() {
   }
   return session;
 }
+
+// React only memoizes this within a Server Component render request.
+// Route handlers, Proxy and mutation authorization keep their own checks.
+export const requireRenderSession = cache(requireSession);
 
 export async function requireRole(roles: Role[]) {
   const session = await requireSession();

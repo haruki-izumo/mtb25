@@ -125,16 +125,18 @@ export async function getApplicationsPageData(params: {
   from?: string;
   to?: string;
   page?: number;
+  timeZone?: string;
 }) {
   const access = profileAccessWhere(params.userId, params.role);
   const query = params.q?.trim() ?? "";
   const range = params.range ?? "all";
 
-  const user = await prisma.user.findUnique({
-    where: { id: params.userId },
-    select: { timezone: true },
-  });
-  const timeZone = user?.timezone || DEFAULT_TIMEZONE;
+  const timeZone = params.timeZone || (
+    await prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { timezone: true },
+    })
+  )?.timezone || DEFAULT_TIMEZONE;
 
   const bounds = rangeBounds({
     range,
