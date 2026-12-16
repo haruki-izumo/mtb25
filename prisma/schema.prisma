@@ -95,6 +95,8 @@ model User {
   sentChatMessages     ChatMessage[] @relation("ChatSender")
   receivedChatMessages ChatMessage[] @relation("ChatRecipient")
   chatReactions        ChatReaction[]
+  managedChatGroups    ChatGroup[]       @relation("ChatGroupManager")
+  chatGroupMemberships ChatGroupMember[]
 
   availabilityRules     UserAvailabilityRule[]
   availabilityOverrides UserAvailabilityOverride[]
@@ -112,6 +114,7 @@ model Team {
   id      String @id @default(cuid())
   name    String
   members User[]
+  chatGroups ChatGroup[]
 }
 
 model Profile {
@@ -509,7 +512,8 @@ model StoredFile {
 model ChatMessage {
   id          String   @id @default(cuid())
   senderId    String
-  recipientId String
+  recipientId String?
+  groupId     String?
   body        String   @db.VarChar(4000)
   createdAt   DateTime @default(now())
 
@@ -522,7 +526,10 @@ model ChatMessage {
   reactions   ChatReaction[]
 
   sender    User @relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
-  recipient User @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  recipient User? @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  group     ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt, id])
 
   @@index([senderId, recipientId, createdAt, id])
   @@index([recipientId])
@@ -539,4 +546,34 @@ model ChatReaction {
 
   @@id([messageId, memberId])
   @@index([memberId])
+}
+
+model ChatGroup {
+  id        String @id @default(cuid())
+  name      String @db.VarChar(80)
+  teamId    String
+  managerId String?
+  createdAt DateTime @default(now())
+
+  team     Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  manager  User? @relation("ChatGroupManager", fields: [managerId], references: [id], onDelete: SetNull)
+  members  ChatGroupMember[]
+  messages ChatMessage[]
+
+  @@index([teamId])
+  @@index([managerId])
+}
+
+model ChatGroupMember {
+  groupId       String
+  userId        String
+  joinedAt      DateTime @default(now())
+  readCreatedAt DateTime?
+  readMessageId String?
+
+  group ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
 }

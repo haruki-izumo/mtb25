@@ -190,3 +190,10 @@ external messaging provider is used. Messages live in the app database and are
 deleted when either account is deleted. This is not end-to-end encryption.
 The additive chat migration is applied by the existing production start command
 (`prisma migrate deploy`); apply it to your local database before testing.
+
+Choose **New group** and add at least two eligible teammates to start a private
+group. The creator can add teammates from the group members panel, up to 50
+members total. New members only see messages sent after joining. Leaving a
+group removes access; if the manager leaves, the longest-standing eligible
+remaining member takes over. Groups use per-member unread counts and the same
+message actions as direct chat, but do not expose individual read receipts.

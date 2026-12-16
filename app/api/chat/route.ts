@@ -4,6 +4,10 @@ import {
   canUseMemberChat, changeChatMessage, changeMessageSchema, chatIdSchema, chatSearchSchema,
   getChatHistory, getChatInbox, searchChat, sendChatMessage, sendMessageSchema,
 } from "@/lib/member-chat";
+import {
+  changeGroupChat, createChatGroup, getGroupChatHistory, getGroupChatInbox,
+  getGroupMembers, groupPatchSchema, groupPostSchema, searchGroupChat, sendGroupChatMessage,
+} from "@/lib/group-chat";
 
 function json<T>(data: T, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -21,21 +25,31 @@ export async function GET(request: Request) {
   if (account.response) return account.response;
   const query = new URL(request.url).searchParams;
   if (query.get("view") === "inbox") {
-    return unchangedOrJson(request, { peers: await getChatInbox(account.user.id) });
+    const [peers, groups] = await Promise.all([getChatInbox(account.user.id), getGroupChatInbox(account.user.id)]);
+    return unchangedOrJson(request, { peers, groups });
   }
-  const peer = chatIdSchema.safeParse(query.get("peer"));
+  const groupId = query.get("group");
+  const isGroup = groupId !== null;
+  if (isGroup && query.has("peer")) return json({ error: "Select one conversation." }, 400);
+  const peer = chatIdSchema.safeParse(groupId ?? query.get("peer"));
   const before = query.get("before");
   if (!peer.success || (before !== null && !chatIdSchema.safeParse(before).success)) {
     return json({ error: "Invalid conversation request." }, 400);
+  }
+  if (isGroup && query.get("view") === "members") {
+    const data = await getGroupMembers(account.user.id, peer.data);
+    return data ? json(data) : json({ error: "This conversation is unavailable." }, 404);
   }
   const term = query.get("q");
   if (term !== null) {
     const search = chatSearchSchema.safeParse(term);
     if (!search.success) return json({ error: "Search for 2–100 characters." }, 400);
-    const results = await searchChat(account.user.id, peer.data, search.data);
+    const results = isGroup ? await searchGroupChat(account.user.id, peer.data, search.data)
+      : await searchChat(account.user.id, peer.data, search.data);
     return results ? json({ results }) : json({ error: "This conversation is unavailable." }, 404);
   }
-  const history = await getChatHistory(account.user.id, peer.data, before ?? undefined);
+  const history = isGroup ? await getGroupChatHistory(account.user.id, peer.data, before ?? undefined)
+    : await getChatHistory(account.user.id, peer.data, before ?? undefined);
   return history ? unchangedOrJson(request, history) : json({ error: "This conversation is unavailable." }, 404);
 }
 
@@ -84,9 +98,19 @@ export async function POST(request: Request) {
   if (!validMutation(request)) return json({ error: "Invalid message request." }, 403);
   const account = await chatAccount();
   if (account.response) return account.response;
-  const parsed = sendMessageSchema.safeParse(await readJson(request));
-  if (!parsed.success) return json({ error: "Enter a message of 1–4,000 characters." }, 400);
+  const input = await readJson(request);
   try {
+    const grouped = groupPostSchema.safeParse(input);
+    if (grouped.success) {
+      if ("action" in grouped.data) {
+        const created = await createChatGroup(account.user.id, grouped.data);
+        return created ? json({ group: created }, 201) : json({ error: "Choose at least two eligible teammates." }, 400);
+      }
+      const message = await sendGroupChatMessage(account.user.id, grouped.data);
+      return message ? json({ message }, 201) : json({ error: "This conversation is unavailable." }, 404);
+    }
+    const parsed = sendMessageSchema.safeParse(input);
+    if (!parsed.success) return json({ error: "Invalid chat request. Check the message or group details." }, 400);
     const message = await sendChatMessage(account.user.id, parsed.data);
     return message ? json({ message }, 201) : json({ error: "This conversation is unavailable." }, 404);
   } catch (error) {
@@ -102,9 +126,15 @@ export async function PATCH(request: Request) {
   if (!validMutation(request)) return json({ error: "Invalid message request." }, 403);
   const account = await chatAccount();
   if (account.response) return account.response;
-  const parsed = changeMessageSchema.safeParse(await readJson(request));
-  if (!parsed.success) return json({ error: "Invalid message change." }, 400);
+  const input = await readJson(request);
   try {
+    const grouped = groupPatchSchema.safeParse(input);
+    if (grouped.success) {
+      const changed = await changeGroupChat(account.user.id, grouped.data);
+      return changed ? json(changed) : json({ error: "This message or group action is unavailable." }, 404);
+    }
+    const parsed = changeMessageSchema.safeParse(input);
+    if (!parsed.success) return json({ error: "Invalid message change." }, 400);
     const changed = await changeChatMessage(account.user.id, parsed.data);
     return changed ? json(changed) : json({ error: "This message is unavailable." }, 404);
   } catch (error) {
