@@ -24,6 +24,17 @@ export default async function LoginPage() {
         <Suspense fallback={<div className="h-40 animate-pulse rounded-lg bg-slate-100" />}>
           <LoginForm />
         </Suspense>
+        <div className="mt-6 border-t border-slate-200 pt-4">
+          <a
+            href="https://github.com/haruki-izumo/mtb25/releases/download/windows-v0.1.0/Interview-Manager-Setup-0.1.0-x64.exe"
+            className="text-sm font-semibold text-sky-800 underline underline-offset-2"
+          >
+            Download for Windows (.exe)
+          </a>
+          <p className="mt-1 text-xs text-slate-600">
+            Windows 10 and 11 (64-bit x64). Unsigned preview. Sign-in is required in the app.
+          </p>
+        </div>
       </div>
     </div>
   );
