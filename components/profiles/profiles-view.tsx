@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition, type MouseEvent } from "react";
+import { useOptimistic, useState, useTransition, type MouseEvent } from "react";
 import { Copy, LayoutGrid, List, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import {
   addProfileApiKey,
@@ -212,12 +212,18 @@ export function ProfilesView({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const [requestedProfile, selectProfile] = useOptimistic(selected);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [editingProfile, setEditingProfile] = useState<ProfileRow | null>(null);
   const filter = searchParams.get("filter") || "all";
   const view = searchParams.get("view") || "list";
   const tab = searchParams.get("tab") || "profile";
+  const urlProfile = searchParams.get("id") || selected;
+  // A client transition can keep the previous server payload mounted.
+  // Never leave its settings editable after a different profile is selected.
+  const loadingProfile = requestedProfile !== selected || urlProfile !== selected ||
+    (detail !== null && detail.id !== requestedProfile);
 
   function openEdit(profile: ProfileRow, e?: MouseEvent) {
     e?.preventDefault();
@@ -234,7 +240,10 @@ export function ProfilesView({
       if (!v) params.delete(k);
       else params.set(k, v);
     }
-    startTransition(() => router.push(`/profiles?${params.toString()}`));
+    startTransition(() => {
+      if (next.id) selectProfile(next.id);
+      router.push(`/profiles?${params.toString()}`);
+    });
   }
 
   return (
@@ -302,9 +311,13 @@ export function ProfilesView({
                   ...Object.fromEntries(searchParams.entries()),
                   id: p.id,
                 }).toString()}`}
+                onNavigate={(event) => {
+                  event.preventDefault();
+                  push({ id: p.id });
+                }}
                 className={cn(
                   "rounded-2xl border bg-white p-4 shadow-sm transition hover:border-slate-300",
-                  selected === p.id ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200",
+                  requestedProfile === p.id ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -358,7 +371,7 @@ export function ProfilesView({
                     key={p.id}
                     className={cn(
                       "cursor-pointer border-t border-slate-100 hover:bg-slate-50",
-                      selected === p.id && "bg-blue-50/60",
+                      requestedProfile === p.id && "bg-blue-50/60",
                     )}
                     onClick={() => push({ id: p.id })}
                   >
@@ -411,8 +424,15 @@ export function ProfilesView({
         )}
       </div>
 
-      <aside className={cn("order-first w-full shrink-0 xl:order-none xl:block xl:w-[360px]", !detail && "hidden")}>
-        {!detail ? (
+      <aside
+        aria-busy={loadingProfile}
+        className={cn("order-first w-full shrink-0 xl:order-none xl:block xl:w-[360px]", !detail && !loadingProfile && "hidden")}
+      >
+        {loadingProfile ? (
+          <p role="status" className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
+            Loading profile…
+          </p>
+        ) : !detail ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
             Select a profile to view details
           </div>
@@ -550,10 +570,17 @@ export function ProfilesView({
 
               {tab === "settings" ? (
                 <div className="space-y-3 text-sm text-slate-600">
-                  {detail.bidPlan && <DailyBidPlan key={detail.id} profileId={detail.id} isAdmin={isAdmin} {...detail.bidPlan} />}
+                  {detail.bidPlan && (
+                    <DailyBidPlan
+                      key={`bid-plan:${detail.id}`}
+                      profileId={detail.id}
+                      isAdmin={isAdmin}
+                      {...detail.bidPlan}
+                    />
+                  )}
                   {readOnly ? null : (
                     <ResumeStylePicker
-                      key={detail.id}
+                      key={`resume-style:${detail.id}`}
                       profileId={detail.id}
                       templates={resumeTemplates}
                       currentId={detail.resumeTemplateId}
