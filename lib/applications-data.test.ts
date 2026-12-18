@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { getApplicationsPageData, parseApplicationPage } from "@/lib/applications-data";
+import { getApplicationsPageData, parseApplicationDateRange, parseApplicationPage } from "@/lib/applications-data";
 
 const profiles = [
   {
@@ -78,11 +78,27 @@ describe("Applications sidebar date counts", () => {
   it.each([
     { range: "all", counts: [6, 1, 0] },
     { range: "today", counts: [2, 0, 0] },
+    { range: "yesterday", counts: [2, 0, 0] },
     { range: "week", counts: [5, 0, 0] },
     { range: "month", counts: [6, 0, 0] },
   ] as const)("returns date-filtered counts for $range", async ({ range, counts }) => {
     const data = await getApplicationsPageData({ userId: "u1", role: "ADMIN", range });
     expect(data.profiles.map((profile) => profile.applicationCount)).toEqual(counts);
+  });
+
+  it.each([
+    ["near UTC midnight", "2026-12-16T02:00:00Z", "2026-12-14T05:00:00.000Z", "2026-12-15T04:59:59.999Z"],
+    ["after a 23-hour day", "2026-03-09T14:00:00Z", "2026-03-08T05:00:00.000Z", "2026-03-09T03:59:59.999Z"],
+    ["after a 25-hour day", "2026-11-02T14:00:00Z", "2026-11-01T04:00:00.000Z", "2026-11-02T04:59:59.999Z"],
+  ])("filters yesterday %s in the account calendar", async (_label, now, start, end) => {
+    vi.setSystemTime(new Date(now));
+    const range = parseApplicationDateRange("yesterday");
+    expect(range).toBe("yesterday");
+    await getApplicationsPageData({ userId: "u1", role: "ADMIN", range });
+    const dateFilter = { createdAt: { gte: new Date(start), lte: new Date(end) } };
+    expect(mocks.findApplications.mock.calls[0][0].where).toMatchObject(dateFilter);
+    expect(mocks.findProfiles.mock.calls[0][0].select._count.select.applications.where).toMatchObject(dateFilter);
+    expect(mocks.countApplications).toHaveBeenCalledWith({ where: dateFilter });
   });
 
   it("uses the same inclusive local-day bounds for counts and list queries", async () => {
