@@ -53,7 +53,7 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
       } });
     }
     await prisma.memberDailyBidPlan.createMany({ data: [
-      { profileId: missed, target: 4, effectiveFrom: dayStart },
+      { profileId: missed, target: 5, effectiveFrom: dayStart },
       { profileId: missed, target: 0, effectiveFrom: todayStart },
       { profileId: met, target: 1, effectiveFrom: dayStart },
       { profileId: future, target: 8, effectiveFrom: todayStart },
@@ -68,9 +68,9 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
       { profileId: missed, submitted: true, createdAt: new Date(todayStart.getTime() - 1) },
       { profileId: missed, submitted: true, submittedAt: todayStart, appliedAt: dayStart },
       { profileId: missed, submitted: false, appliedAt: dayStart },
-      { profileId: met, submitted: true, submittedAt: dayStart },
-      { profileId: missed, submitted: true, submittedAt: dayStart, ownerId: coworker },
-      { profileId: missed, submitted: true, submittedAt: dayStart, ownerId: null },
+      { profileId: met, submitted: false, appliedAt: dayStart },
+      { profileId: missed, submitted: true, appliedAt: dayStart, ownerId: coworker },
+      { profileId: missed, submitted: true, appliedAt: dayStart, ownerId: null },
     ].map((row, i) => ({ ownerId: manager, ...row, company: "Synthetic " + i, jobTitle: "Synthetic role" })) });
   });
 
@@ -82,9 +82,9 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
     await prisma.$disconnect();
   });
 
-  it("counts only submitted bids for a fully elapsed day against the original target", async () => {
+  it("counts all dated applications for a fully elapsed day against the original target", async () => {
     expect(await getMissedDailyBidPlans(manager, "MEMBER", now)).toEqual([
-      expect.objectContaining({ profileId: missed, memberId: manager, target: 4, actual: 3, date: "2026-11-01" }),
+      expect.objectContaining({ profileId: missed, memberId: manager, target: 5, actual: 4, date: "2026-11-01" }),
     ]);
     expect(await getMissedDailyBidPlans(manager, "MEMBER", new Date(todayStart.getTime() - 1))).toEqual([]);
   });
@@ -93,7 +93,7 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
     const adminAlerts = await getMissedDailyBidPlans("ignored-admin-id", "ADMIN", now);
     expect(adminAlerts.filter((a) => profiles.includes(a.profileId))).toHaveLength(3);
     expect(adminAlerts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ profileId: missed, memberId: manager, actual: 3, target: 4 }),
+      expect.objectContaining({ profileId: missed, memberId: manager, actual: 4, target: 5 }),
       expect.objectContaining({ profileId: missed, memberId: coworker, actual: 1, target: 3 }),
       expect.objectContaining({ profileId: outside, memberId: other, actual: 0 }),
     ]));
