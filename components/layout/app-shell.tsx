@@ -39,7 +39,7 @@ async function BidTargetNotice({
               {plan.profileLabel}
             </Link>
             {" · "}{userId === plan.memberId ? "You" : plan.memberName}{": "}
-            {plan.actual} of {plan.target} bids submitted on {plan.date} ({plan.timeZone}).
+            {plan.actual} of {plan.target} applications recorded on {plan.date} ({plan.timeZone}).
           </li>
         ))}
       </ul>
