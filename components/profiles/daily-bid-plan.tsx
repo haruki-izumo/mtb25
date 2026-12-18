@@ -43,7 +43,7 @@ function BidTargetEditor({
         {scheduled && <span className="block text-xs text-slate-500">Upcoming change on {scheduled.date}: {scheduled.target ? `${scheduled.target} bids per day` : "Off"}.</span>}
       </p>
       <p className="text-xs text-slate-500">
-        Uses the profile timezone ({timeZone}). Counts only this member’s submitted applications on this profile.
+        Uses the profile timezone ({timeZone}). Counts all applications recorded by this member on this profile.
       </p>
         <form className="space-y-2" onSubmit={(event) => {
           event.preventDefault();
