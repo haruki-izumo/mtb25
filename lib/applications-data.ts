@@ -218,6 +218,8 @@ export async function getApplicationsPageData(params: {
       jobTitle: true,
       url: true,
       status: true,
+      submitted: true,
+      submittedAt: true,
       mode: true,
       resumeTemplate: true,
       resumePdfUrl: true,
@@ -260,6 +262,14 @@ export async function getApplicationsPageData(params: {
       jobTitle: row.jobTitle,
       url: row.url,
       status: row.status,
+      submitted: row.submitted,
+      submittedWhenLabel: row.submittedAt ? formatInTimeZone(
+        row.submittedAt,
+        timeZone,
+        "MMM d, yyyy · h:mm a",
+      ) : null,
+      canRecordSubmission: !!row.owner && (params.role === "ADMIN" ||
+        (params.role === "MEMBER" && row.owner.id === params.userId)),
       mode: row.mode,
       resumeTemplate: row.resumeTemplate,
       resumePdfUrl: safePdfUrl(row.resumePdfUrl),
