@@ -124,6 +124,7 @@ export function ApplicationsView({
             [
               ["all", "All time"],
               ["today", "Today"],
+              ["yesterday", "Yesterday"],
               ["week", "This week"],
               ["month", "This month"],
               ["custom", "Custom"],
