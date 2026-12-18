@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChartNoAxesColumn, ExternalLink, FileText } from "lucide-react";
 import type { ApplicationStatus } from "@prisma/client";
-import { updateApplicationStatus } from "@/app/actions/applications";
+import { updateApplicationStatus, updateApplicationSubmission } from "@/app/actions/applications";
 import {
   APPLICATION_STATUSES,
   applicationStatusStyle,
@@ -29,6 +29,9 @@ type ApplicationRow = {
   jobTitle: string;
   url: string | null;
   status: ApplicationStatus;
+  submitted: boolean;
+  submittedWhenLabel: string | null;
+  canRecordSubmission: boolean;
   mode: string | null;
   resumeTemplate: string | null;
   resumePdfUrl: string | null;
@@ -201,6 +204,11 @@ export function ApplicationsView({
         </Link>
       </p>
 
+      <p className="text-sm text-slate-600">
+        Daily bid targets count confirmed submissions, not generated résumés.
+        Use the listed time only if that’s when you actually sent the application.
+      </p>
+
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
           {error}
@@ -214,13 +222,14 @@ export function ApplicationsView({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">When</th>
                 <th className="px-4 py-3">Profile</th>
                 <th className="px-4 py-3">Company / role</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Submission</th>
                 <th className="px-4 py-3">Files</th>
               </tr>
             </thead>
@@ -297,6 +306,58 @@ export function ApplicationsView({
                           ))}
                         </select>
                       )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className={row.submitted ? "font-medium text-green-700" : "text-slate-500"}>
+                        {row.submitted ? "Confirmed" : "Not confirmed"}
+                      </p>
+                      {row.submitted && row.submittedWhenLabel ? (
+                        <p className="mt-1 whitespace-nowrap text-xs text-slate-500">
+                          {row.submittedWhenLabel}
+                        </p>
+                      ) : null}
+                      {row.canRecordSubmission ? (
+                        <div className="mt-1 flex flex-col items-start gap-1 whitespace-nowrap text-xs">
+                          {row.submitted ? (
+                            <button
+                              type="button"
+                              disabled={pending}
+                              aria-label={`Undo submission confirmation for ${row.company} ${row.jobTitle}`}
+                              className="text-slate-600 underline underline-offset-2"
+                              onClick={() => run(() => updateApplicationSubmission({
+                                applicationId: row.id, action: "undo",
+                              }))}
+                            >
+                              Undo confirmation
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={pending}
+                                aria-label={`Confirm sent now for ${row.company} ${row.jobTitle}`}
+                                className="font-medium text-blue-700 underline underline-offset-2"
+                                onClick={() => run(() => updateApplicationSubmission({
+                                  applicationId: row.id, action: "confirm-now",
+                                }))}
+                              >
+                                Confirm sent now
+                              </button>
+                              <button
+                                type="button"
+                                disabled={pending}
+                                aria-label={`Confirm sent at listed time for ${row.company} ${row.jobTitle}`}
+                                className="text-slate-600 underline underline-offset-2"
+                                onClick={() => run(() => updateApplicationSubmission({
+                                  applicationId: row.id, action: "confirm-listed",
+                                }))}
+                              >
+                                Confirm at listed time
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1">
