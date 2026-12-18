@@ -49,11 +49,10 @@ export async function getMissedDailyBidPlans(userId: string, role: Role, now: Da
       where: {
         profileId: { in: [...new Set(eligible.map((p) => p.profileId))] },
         ownerId: { in: [...new Set(eligible.map((p) => p.memberId))] },
-        submitted: true,
+        // Match the Applications list's date: appliedAt, or createdAt if unset.
         OR: [
-          { submittedAt: day },
-          { submittedAt: null, appliedAt: day },
-          { submittedAt: null, appliedAt: null, createdAt: day },
+          { appliedAt: day },
+          { appliedAt: null, createdAt: day },
         ],
       },
       _count: { _all: true },
