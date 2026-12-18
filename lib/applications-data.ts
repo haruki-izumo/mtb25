@@ -10,7 +10,7 @@ import {
 import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
 import { profileAccessWhere } from "@/lib/access";
-import { DEFAULT_TIMEZONE } from "@/lib/timezone";
+import { dayRangeInZone, DEFAULT_TIMEZONE, shiftDateKey } from "@/lib/timezone";
 
 const PAGE_SIZE = 50;
 
@@ -23,6 +23,7 @@ export function parseApplicationPage(value: string | undefined): number {
 export type ApplicationDateRange =
   | "all"
   | "today"
+  | "yesterday"
   | "week"
   | "month"
   | "custom";
@@ -30,6 +31,7 @@ export type ApplicationDateRange =
 const DATE_RANGES = new Set<ApplicationDateRange>([
   "all",
   "today",
+  "yesterday",
   "week",
   "month",
   "custom",
@@ -79,6 +81,11 @@ function rangeBounds(params: {
         gte: fromZonedTime(start, timeZone),
         lte: fromZonedTime(end, timeZone),
       };
+    }
+    case "yesterday": {
+      const today = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd");
+      const { start, end } = dayRangeInZone(shiftDateKey(today, -1), timeZone);
+      return { gte: start, lte: end };
     }
     case "week": {
       const start = startOfWeek(nowZoned, { weekStartsOn: 0 });
