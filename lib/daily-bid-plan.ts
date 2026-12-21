@@ -14,14 +14,22 @@ export function bidPlanTimeZone(value: string) {
   }
 }
 
+export function bidDayBounds(date: string, timeZone: string) {
+  return {
+    gte: dayRangeInZone(date, timeZone).start,
+    lt: dayRangeInZone(shiftDateKey(date, 1), timeZone).start,
+  };
+}
+
 export function bidPlanCalendar(now: Date, timeZone: string) {
   const today = formatInTimeZone(now, timeZone, "yyyy-MM-dd");
   const yesterday = shiftDateKey(today, -1);
   const tomorrow = shiftDateKey(today, 1);
+  const bounds = bidDayBounds(yesterday, timeZone);
   return {
     yesterday,
-    yesterdayStart: dayRangeInZone(yesterday, timeZone).start,
-    todayStart: dayRangeInZone(today, timeZone).start,
+    yesterdayStart: bounds.gte,
+    todayStart: bounds.lt,
     tomorrow,
     tomorrowStart: dayRangeInZone(tomorrow, timeZone).start,
   };
