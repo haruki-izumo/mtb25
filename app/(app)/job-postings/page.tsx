@@ -1,0 +1,130 @@
+import Link from "next/link";
+import { after } from "next/server";
+import { AppShell } from "@/components/layout/app-shell";
+import { FirstJobFeedRefresh } from "@/components/job-postings/first-feed-refresh";
+import { JobPostingForm, RemoveSavedPosting, SaveImportedPosting } from "@/components/job-postings/job-posting-form";
+import { requireRenderSession } from "@/lib/auth-helpers";
+import {
+  JOB_POSTING_FEED_SOURCE, JOB_POSTING_MARKETS, JOB_POSTING_PAGE_SIZE,
+  jobPostingsHref, normalizeJobPostingUrl, parseJobPostingMarket, parseJobPostingPage, parseJobPostingView,
+} from "@/lib/job-posting-rules";
+import { jobPostingFeedTimes, syncJobPostings } from "@/lib/job-posting-sync";
+import { prisma } from "@/lib/prisma";
+import { cn } from "@/lib/utils";
+
+const filter = "rounded-lg px-3 py-2 text-sm font-medium";
+const active = "bg-blue-800 text-white";
+const inactive = "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50";
+const panel = "rounded-xl border border-slate-200 bg-white p-4 shadow-sm";
+
+type Query = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function JobPostingsPage({ searchParams }: { searchParams: Query }) {
+  const [{ user }, query] = await Promise.all([requireRenderSession(), searchParams]);
+  const view = parseJobPostingView(query.view);
+  const region = parseJobPostingMarket(query.region);
+  const page = parseJobPostingPage(query.page);
+  const regionWhere = region ? { regions: { has: region } } : {};
+  const paging = { skip: (page - 1) * JOB_POSTING_PAGE_SIZE, take: JOB_POSTING_PAGE_SIZE + 1 };
+  const filterValues = [{ id: undefined, label: "All regions" }, ...JOB_POSTING_MARKETS];
+  const { freshSince, refreshBefore } = jobPostingFeedTimes();
+  const [saved, imported, feed] = await Promise.all([
+    view === "saved" ? prisma.savedJobPosting.findMany({
+      where: { ownerId: user.id, ...regionWhere },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...paging,
+    }) : [],
+    view === "feed" ? prisma.importedJobPosting.findMany({
+      where: { source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { gte: freshSince }, ...regionWhere },
+      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }], ...paging,
+    }) : [],
+    view === "feed" ? prisma.jobPostingFeedSync.findUnique({ where: { source: JOB_POSTING_FEED_SOURCE } }) : null,
+  ]);
+  if (view === "feed" && (!feed || feed.lastAttemptAt <= refreshBefore)) {
+    after(async () => {
+      try {
+        await syncJobPostings();
+      } catch {
+        console.error("[job-posting-sync] Could not refresh the job posting feed.");
+      }
+    });
+  }
+  const items = view === "saved" ? saved : imported;
+  const hasNext = items.length > JOB_POSTING_PAGE_SIZE && page < 9999;
+
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-5xl space-y-5">
+        <header className="space-y-2">
+          <h1 className="text-2xl font-semibold text-slate-950">Job Postings</h1>
+          <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Saving a job does not submit or count an application.</p>
+        </header>
+        <nav className="flex flex-wrap gap-2" aria-label="Job posting views">
+          <Link className={cn(filter, view === "feed" ? active : inactive)} aria-current={view === "feed" ? "page" : undefined} href={jobPostingsHref("feed", region)} prefetch={false}>Job feed</Link>
+          <Link className={cn(filter, view === "saved" ? active : inactive)} aria-current={view === "saved" ? "page" : undefined} href={jobPostingsHref("saved", region)} prefetch={false}>My saved jobs</Link>
+        </nav>
+        {view === "saved" ? (
+          <details className={panel}>
+            <summary className="w-fit cursor-pointer font-semibold text-slate-950">Add a posting by link</summary>
+            <p className="mt-2 text-sm text-slate-600">These postings are private to your account. Paste the details you want to keep; the app won’t open the link for you.</p>
+            <JobPostingForm suggestedRegion={region} />
+          </details>
+        ) : (
+          <p className="text-sm text-slate-700">
+            Remote job listings via <a href="https://jobicy.com" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-800 underline">Jobicy</a>.
+            {" "}{feed?.lastSuccessAt ? <>Last refreshed <time dateTime={feed.lastSuccessAt.toISOString()}>{feed.lastSuccessAt.toISOString().slice(0, 10)} UTC</time>.</> : "Waiting for the first successful import."}
+            {" "}Region labels come from the source; check the original posting for eligibility and availability.
+          </p>
+        )}
+        {view === "feed" && !feed?.lastSuccessAt && <FirstJobFeedRefresh />}
+        <nav className="flex flex-wrap gap-2" aria-label="Filter job postings by region">
+          {filterValues.map(({ id, label }) =>
+            <Link key={id ?? "all"} href={jobPostingsHref(view, id)} aria-current={region === id ? "page" : undefined}
+              className={cn(filter, region === id ? active : inactive)} prefetch={false}>{label}</Link>
+          )}
+        </nav>
+        <section className="space-y-3" aria-labelledby="job-posting-results">
+          <h2 id="job-posting-results" className="text-lg font-semibold text-slate-950">{view === "saved" ? "My saved jobs" : "Recent job listings"}</h2>
+          {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
+            {view === "saved" ? "No saved jobs in this view." : "No recently imported jobs match this view."}
+          </p>}
+          {items.slice(0, JOB_POSTING_PAGE_SIZE).map((posting) => {
+            const sourceUrl = normalizeJobPostingUrl(posting.sourceUrl);
+            return (
+              <article key={posting.id} className={cn(panel, "min-w-0 space-y-3 [overflow-wrap:anywhere]")}>
+                <div>
+                  <h3 className="text-base font-semibold text-slate-950">{posting.title}</h3>
+                  <p className="text-sm text-slate-700">{posting.company}{posting.location ? " · " + posting.location : ""}</p>
+                </div>
+                <ul className="flex flex-wrap gap-2" aria-label="Regions">
+                  {JOB_POSTING_MARKETS.filter(({ id }) => posting.regions.includes(id)).map(({ id, label }) =>
+                    <li key={id} className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-950">{label}</li>
+                  )}
+                </ul>
+                {posting.description && <details>
+                  <summary className="w-fit cursor-pointer text-sm font-medium text-slate-800 underline">Job description</summary>
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{posting.description}</p>
+                </details>}
+                {sourceUrl && <a className="block w-fit text-sm font-medium text-blue-800 underline" href={sourceUrl}
+                  target="_blank" rel="noopener noreferrer">Open original posting ({new URL(sourceUrl).hostname})</a>}
+                {view === "saved" ? <>
+                  <details className="text-sm">
+                    <summary className="w-fit cursor-pointer font-medium text-blue-800 underline">Edit saved posting</summary>
+                    <JobPostingForm posting={posting} />
+                  </details>
+                  <RemoveSavedPosting id={posting.id} />
+                </> : <SaveImportedPosting id={posting.id} />}
+              </article>
+            );
+          })}
+        </section>
+        {(page > 1 || hasNext) && (
+          <nav aria-label="Job posting pages" className="flex flex-wrap items-center gap-2 text-sm">
+            {page > 1 && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page - 1)} prefetch={false}>Previous</Link>}
+            <span className="text-slate-700">Page {page}</span>
+            {hasNext && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page + 1)} prefetch={false}>Next</Link>}
+          </nav>
+        )}
+      </div>
+    </AppShell>
+  );
+}
