@@ -5,16 +5,12 @@ import { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { EMPTY_JOB_METADATA } from "@/lib/job-posting-discovery";
-import { normalizeJobPostingUrl, parseJobPostingForm } from "@/lib/job-posting-rules";
+import { normalizeJobPostingUrl, parseJobPostingForm, parseJobPostingId } from "@/lib/job-posting-rules";
 
 type FormState = { error?: string; notice?: string; submission?: number };
 
 function uniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-}
-
-function validId(id: string) {
-  return typeof id === "string" && /^[a-z0-9]{1,64}$/.test(id);
 }
 
 export async function saveJobPosting(id: string | null, previous: FormState, form: FormData): Promise<FormState> {
@@ -23,13 +19,13 @@ export async function saveJobPosting(id: string | null, previous: FormState, for
   if ("error" in result) return { error: result.error };
   try {
     if (id !== null) {
-      if (!validId(id)) return { error: "This saved posting is no longer available." };
+      if (!parseJobPostingId(id)) return { error: "This saved posting is no longer available." };
       const updated = await prisma.savedJobPosting.updateMany({
         where: { ownerId: user.id, id, sourceUrl: result.data.sourceUrl }, data: result.data,
       });
       const replaced = updated.count ? updated : await prisma.savedJobPosting.updateMany({
         where: { ownerId: user.id, id, sourceUrl: { not: result.data.sourceUrl } },
-        data: { ...result.data, ...EMPTY_JOB_METADATA },
+        data: { ...result.data, ...EMPTY_JOB_METADATA, fullDescription: null },
       });
       if (!replaced.count) return { error: "This saved posting is no longer available." };
     } else {
@@ -44,10 +40,10 @@ export async function saveJobPosting(id: string | null, previous: FormState, for
 }
 
 async function importedPostingSnapshot(id: string) {
-  if (!validId(id)) return null;
+  if (!parseJobPostingId(id)) return null;
   const posting = await prisma.importedJobPosting.findUnique({
     where: { id },
-    select: { title: true, company: true, location: true, sourceUrl: true, description: true, regions: true,
+    select: { title: true, company: true, location: true, sourceUrl: true, description: true, fullDescription: true, regions: true,
       jobTypes: true, salaryMin: true, salaryMax: true, salaryAmount: true, salaryCurrency: true, salaryPeriod: true },
   });
   const sourceUrl = posting && normalizeJobPostingUrl(posting.sourceUrl);
@@ -92,7 +88,7 @@ export async function markImportedJobApplied(id: string): Promise<FormState> {
 
 export async function setSavedJobApplied(id: string, applied: boolean): Promise<FormState> {
   const { user } = await requireSession();
-  if (!validId(id) || typeof applied !== "boolean") {
+  if (!parseJobPostingId(id) || typeof applied !== "boolean") {
     return { error: "This saved posting is no longer available." };
   }
   const updated = await prisma.savedJobPosting.updateMany({
@@ -106,7 +102,7 @@ export async function setSavedJobApplied(id: string, applied: boolean): Promise<
 
 export async function removeSavedJobPosting(id: string): Promise<FormState> {
   const { user } = await requireSession();
-  if (!validId(id)) return { error: "This saved posting is no longer available." };
+  if (!parseJobPostingId(id)) return { error: "This saved posting is no longer available." };
   const deleted = await prisma.savedJobPosting.deleteMany({ where: { id, ownerId: user.id } });
   if (!deleted.count) return { error: "This saved posting is no longer available." };
   revalidatePath("/job-postings");
