@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobPostingsHref, normalizeJobPostingUrl, parseJobPostingForm, parseJobPostingMarket, parseJobPostingPage } from "@/lib/job-posting-rules";
+import { getJobPostingPagination, jobPostingsHref, normalizeJobPostingUrl, parseJobPostingForm, parseJobPostingMarket, parseJobPostingPage } from "@/lib/job-posting-rules";
 
 describe("saved job posting inputs", () => {
   it("uses a canonical HTTP(S) link and retains arbitrary job IDs and SPA anchors", () => {
@@ -34,8 +34,16 @@ describe("saved job posting inputs", () => {
     expect(jobPostingsHref("saved", "PH", 2)).toBe("/job-postings?view=saved&region=PH&page=2");
     expect(jobPostingsHref("feed")).toBe("/job-postings");
     expect(parseJobPostingMarket(["US", "EU"])).toBeUndefined();
-    expect(parseJobPostingPage("99999")).toBe(1);
+    expect(parseJobPostingPage("9007199254740992")).toBe(1);
+    expect(parseJobPostingPage(["2", "3"])).toBe(1);
     expect(parseJobPostingPage("02")).toBe(1);
     expect(parseJobPostingPage("2")).toBe(2);
+  });
+
+  it("calculates exact page counts and clamps stale or out-of-range requests before fetching rows", () => {
+    expect(getJobPostingPagination(0, 7)).toEqual({ page: 1, totalPages: 0, skip: 0 });
+    expect(getJobPostingPagination(20, 2)).toEqual({ page: 1, totalPages: 1, skip: 0 });
+    expect(getJobPostingPagination(40, 2)).toEqual({ page: 2, totalPages: 2, skip: 20 });
+    expect(getJobPostingPagination(41, parseJobPostingPage("99999"))).toEqual({ page: 3, totalPages: 3, skip: 40 });
   });
 });

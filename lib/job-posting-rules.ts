@@ -30,7 +30,14 @@ export function parseJobPostingView(value: unknown): JobPostingView {
 }
 
 export function parseJobPostingPage(value: unknown): number {
-  return typeof value === "string" && /^[1-9]\d{0,3}$/.test(value) ? Number(value) : 1;
+  const page = typeof value === "string" && /^[1-9]\d{0,15}$/.test(value) ? Number(value) : 1;
+  return Number.isSafeInteger(page) ? page : 1;
+}
+
+export function getJobPostingPagination(total: number, requestedPage: number) {
+  const totalPages = Math.ceil(total / JOB_POSTING_PAGE_SIZE);
+  const page = Math.min(requestedPage, Math.max(1, totalPages));
+  return { page, totalPages, skip: (page - 1) * JOB_POSTING_PAGE_SIZE };
 }
 
 export function jobPostingsHref(view: JobPostingView, region?: JobPostingMarket, page = 1): string {
