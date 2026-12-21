@@ -646,6 +646,12 @@ model SavedJobPosting {
   markedAppliedAt DateTime?
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
+  jobTypes       String[] @default([])
+  salaryMin      Float?
+  salaryMax      Float?
+  salaryAmount   Float?
+  salaryCurrency String?
+  salaryPeriod   String?
 
   @@unique([ownerId, sourceUrl])
   @@index([ownerId, createdAt, id])
@@ -664,6 +670,12 @@ model ImportedJobPosting {
   publishedAt DateTime?
   lastSeenAt  DateTime
   createdAt   DateTime           @default(now())
+  jobTypes       String[] @default([])
+  salaryMin      Float?
+  salaryMax      Float?
+  salaryAmount   Float?
+  salaryCurrency String?
+  salaryPeriod   String?
 
   @@unique([source, sourceId])
   @@index([publishedAt, createdAt, id])

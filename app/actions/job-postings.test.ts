@@ -61,7 +61,11 @@ describe("job posting actions", () => {
     deleteMany.mockResolvedValue({ count: 0 });
     await expect(saveJobPosting("anotherposting", {}, form())).resolves.toHaveProperty("error");
     await expect(removeSavedJobPosting("anotherposting")).resolves.toHaveProperty("error");
-    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ownerId: "viewer", id: "anotherposting" } }));
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    for (const [args] of updateMany.mock.calls) {
+      expect(args.where).toMatchObject({ ownerId: "viewer", id: "anotherposting" });
+    }
+    expect(updateMany.mock.calls[1][0].data).toMatchObject({ jobTypes: [], salaryAmount: null });
     expect(deleteMany).toHaveBeenCalledWith({ where: { ownerId: "viewer", id: "anotherposting" } });
     expect(revalidatePath).not.toHaveBeenCalled();
   });

@@ -40,11 +40,12 @@ export function getJobPostingPagination(total: number, requestedPage: number) {
   return { page, totalPages, skip: (page - 1) * JOB_POSTING_PAGE_SIZE };
 }
 
-export function jobPostingsHref(view: JobPostingView, region?: JobPostingMarket, page = 1): string {
+export function jobPostingsHref(view: JobPostingView, region?: JobPostingMarket, page = 1, filters: Record<string, string> = {}): string {
   const params = new URLSearchParams();
   if (view === "saved") params.set("view", "saved");
   if (region) params.set("region", region);
   if (page > 1) params.set("page", String(page));
+  for (const [key, value] of Object.entries(filters)) params.set(key, value);
   const query = params.toString();
   return query ? "/job-postings?" + query : "/job-postings";
 }

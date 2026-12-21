@@ -1,0 +1,15 @@
+ALTER TABLE "SavedJobPosting"
+  ADD COLUMN "jobTypes" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "salaryMin" DOUBLE PRECISION,
+  ADD COLUMN "salaryMax" DOUBLE PRECISION,
+  ADD COLUMN "salaryAmount" DOUBLE PRECISION,
+  ADD COLUMN "salaryCurrency" TEXT,
+  ADD COLUMN "salaryPeriod" TEXT;
+
+ALTER TABLE "ImportedJobPosting"
+  ADD COLUMN "jobTypes" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "salaryMin" DOUBLE PRECISION,
+  ADD COLUMN "salaryMax" DOUBLE PRECISION,
+  ADD COLUMN "salaryAmount" DOUBLE PRECISION,
+  ADD COLUMN "salaryCurrency" TEXT,
+  ADD COLUMN "salaryPeriod" TEXT;
