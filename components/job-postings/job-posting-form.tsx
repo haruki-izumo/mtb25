@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { removeSavedJobPosting, saveImportedJobPosting, saveJobPosting } from "@/app/actions/job-postings";
+import { markImportedJobApplied, removeSavedJobPosting, saveImportedJobPosting, saveJobPosting, setSavedJobApplied } from "@/app/actions/job-postings";
 import { JOB_POSTING_LIMITS, JOB_POSTING_MARKETS, type JobPostingInput, type JobPostingMarket } from "@/lib/job-posting-rules";
 
 const input = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900";
@@ -75,6 +75,22 @@ export function SaveImportedPosting({ id }: { id: string }) {
     <form action={action} className="flex flex-wrap items-center gap-2">
       <button type="submit" disabled={pending || !!state.notice} className={button}>{pending ? "Saving…" : state.notice ? "Saved" : "Save job"}</button>
       <Feedback state={state} />
+    </form>
+  );
+}
+
+export function JobAppliedControl({ id, saved, applied }: { id: string; saved: boolean; applied: boolean }) {
+  const changeStatus = saved
+    ? setSavedJobApplied.bind(null, id, !applied)
+    : markImportedJobApplied.bind(null, id);
+  const [state, action, pending] = useActionState(changeStatus, {});
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      {applied && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900">Applied</span>}
+      <button type="submit" disabled={pending} className={button}>
+        {pending ? "Updating…" : applied ? "Undo applied" : "Mark as applied"}
+      </button>
+      {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
     </form>
   );
 }
