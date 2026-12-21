@@ -218,3 +218,7 @@ requires devices to re-enable notifications. Run the chat push migration with
 the normal deployment. Installation and the in-app unread badge do not need
 VAPID configuration; background alerts do. Push delivery is best-effort and
 does not block message sends. The service worker never caches private content.
+
+### Follow-up queue
+
+Open **Follow-ups** to see due and overdue application steps, later follow-ups, upcoming booked interviews, and records missing a next step. Members see assigned profiles; designated interviewers can view, but not edit, their profiles' follow-up plans. Admins can view all profiles. To schedule a step, choose an eligible owner, write the action, and pick a calendar date. This is separate from application ownership and does not change bid totals. Marking a step done clears the plan; an open application returns to the missing-step list until another step is scheduled. Interview times and “today” use your account timezone. No messages or reminders are sent.

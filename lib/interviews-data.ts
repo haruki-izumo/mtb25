@@ -24,6 +24,7 @@ export type InterviewRange =
   | "custom";
 
 export type InterviewFilters = {
+  processId?: string;
   group?: StatusGroupId;
   range?: InterviewRange;
   from?: string;
@@ -108,6 +109,7 @@ export async function getInterviewProcesses(
 
   const where = {
     ...processAccessWhere(userId, role),
+    ...(filters.processId ? { id: filters.processId } : {}),
     ...(filters.profileId ? { profileId: filters.profileId } : {}),
     ...(filters.memberId ? { ownerMemberId: filters.memberId } : {}),
     ...(filters.q

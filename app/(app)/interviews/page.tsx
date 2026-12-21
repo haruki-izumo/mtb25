@@ -34,6 +34,7 @@ export default async function InterviewsPage({
   const timeZone = await getPreferredTimezone();
 
   const filters: InterviewFilters = {
+    processId: first(sp.processId),
     group: (first(sp.group) as StatusGroupId) || "ALL",
     range: (first(sp.range) as InterviewRange) || "all",
     from: first(sp.from),

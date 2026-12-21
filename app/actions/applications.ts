@@ -38,6 +38,7 @@ export async function updateApplicationStatus(input: {
       data: { status: parsed.status },
     });
     revalidatePath("/applications");
+    revalidatePath("/follow-ups");
     return { ok: true };
   } catch (err) {
     return {
