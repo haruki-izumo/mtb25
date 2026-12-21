@@ -99,20 +99,15 @@ export async function getInterviewProcesses(
           ],
         }
       : {}),
-    ...(bounds.gte || bounds.lte
+    ...(bounds.gte || bounds.lte || filters.roundType
       ? {
           rounds: {
             some: {
-              startAt: {
-                ...(bounds.gte ? { gte: bounds.gte } : {}),
-                ...(bounds.lte ? { lte: bounds.lte } : {}),
-              },
+              ...(filters.roundType ? { type: filters.roundType } : {}),
+              ...(bounds.gte || bounds.lte ? { startAt: bounds } : {}),
             },
           },
         }
-      : {}),
-    ...(filters.roundType
-      ? { rounds: { some: { type: filters.roundType } } }
       : {}),
   };
 
@@ -146,7 +141,6 @@ export async function getInterviewProcesses(
     const upcoming = p.rounds
       .filter((r) => r.outcome !== "CANCELED" && r.startAt >= now)
       .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0];
-    const next = upcoming ?? [...p.rounds].reverse()[0] ?? null;
     const daysUntil = upcoming
       ? Math.ceil((upcoming.startAt.getTime() - now.getTime()) / 86_400_000)
       : null;
@@ -166,7 +160,7 @@ export async function getInterviewProcesses(
       profile: p.profile,
       owner: p.owner,
       roundCount: p.rounds.length,
-      nextRoundAt: next?.startAt.toISOString() ?? null,
+      nextRoundAt: upcoming?.startAt.toISOString() ?? null,
       daysUntil,
       needsUpdate: p.rounds.some((r) => roundNeedsUpdate(r, now)),
       rounds: p.rounds.map((r) => ({

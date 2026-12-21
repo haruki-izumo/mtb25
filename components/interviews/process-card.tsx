@@ -9,7 +9,6 @@ import {
   updateProcessNote,
   updateProcessStatus,
   updateRound,
-  updateRoundTimes,
 } from "@/app/actions/interviews";
 import {
   extractJobDescriptionFile,
@@ -616,16 +615,9 @@ function EditProcessDialog({
                 });
               }
               startTransition(async () => {
-                const timesResult = await updateRoundTimes({
-                  processId: process.id,
-                  rounds,
-                });
-                if (!timesResult.ok) {
-                  setError(timesResult.error);
-                  return;
-                }
                 const result = await updateProcessDetails({
                   processId: process.id,
+                  rounds,
                   companyName,
                   jobTitle,
                   jobUrl,

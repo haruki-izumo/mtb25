@@ -106,4 +106,60 @@ describe.skipIf(!testUrl)("concurrent round scheduling on PostgreSQL", () => {
     })).toEqual({ ok: false, error: "New time conflicts with another round" });
     expect(await db.round.count({ where: { processId } })).toBe(2);
   });
+
+  it("saves interview edits atomically and checks the same interviewer across profiles", async () => {
+    const { updateProcessDetails } = await import("@/app/actions/interviews");
+    const { getInterviewProcesses } = await import("@/lib/interviews-data");
+    const otherProfile = await db.profile.create({ data: {
+      code: `${suffix}-external`, displayName: "Other profile", fullName: "Other profile",
+      email: `${suffix}-external@example.test`, country: "US", timezone: "UTC",
+    } });
+    try {
+      const fixtureTime = "2090-01-02T13:00:00.000Z";
+      const conflictTime = "2090-01-03T13:00:00.000Z";
+      const freeTime = "2090-01-03T14:00:00.000Z";
+      const hourLater = (time: string) => new Date(Date.parse(time) + 3600000);
+      const makeProcess = (profileId: string, companyName: string) => db.interviewProcess.create({ data: {
+        profileId, companyName, jobTitle: "Engineer", status: "FIRST_STEP", ownerMemberId: auth.userId,
+      } });
+      const ours = await makeProcess(profileId, "Original company");
+      const external = await makeProcess(otherProfile.id, "External company");
+      const canceled = await makeProcess(profileId, "Canceled company");
+      const round = (type: "TECH" | "HR_RECRUITER", roundNumber: number, when: string) => ({
+        type, roundNumber, startAt: new Date(when), endAt: hourLater(when),
+        interviewerName: "Shared fixture interviewer", bookedById: auth.userId,
+      });
+      const original = await db.round.create({ data: { ...round("TECH", 1, fixtureTime), processId: ours.id } });
+      await db.round.create({ data: { ...round("HR_RECRUITER", 2, "2090-01-03T10:00:00.000Z"), processId: ours.id } });
+      await db.round.create({ data: { ...round("TECH", 1, conflictTime),
+        processId: external.id, interviewerName: "shared fixture interviewer" } });
+      await db.round.create({ data: { ...round("TECH", 1, "2090-01-04T13:00:00.000Z"),
+        processId: canceled.id, outcome: "CANCELED" } });
+
+      const filtered = await getInterviewProcesses(auth.userId, "ADMIN", {
+        range: "custom", from: "2090-01-03", to: "2090-01-03", roundType: "TECH",
+      }, "UTC");
+      expect(filtered.map((process) => process.id)).toEqual([external.id]);
+      const canceledResult = await getInterviewProcesses(auth.userId, "ADMIN", { processId: canceled.id }, "UTC");
+      expect(canceledResult[0]?.nextRoundAt).toBeNull();
+
+      const edit = (startAt: string, companyName: string) => updateProcessDetails({
+        processId: ours.id, companyName, jobTitle: "Engineer",
+        jobUrl: "", jobDescription: "", resumeFileUrl: "",
+        rounds: [{ roundId: original.id, startAt, endAt: hourLater(startAt).toISOString() }],
+      });
+      expect(await edit(conflictTime, "Should not save")).toEqual({
+        ok: false, error: "This interviewer is already booked for the new time",
+      });
+      expect(await edit(freeTime, "x".repeat(201))).toMatchObject({ ok: false });
+      expect((await db.round.findUniqueOrThrow({ where: { id: original.id } })).startAt.toISOString()).toBe(fixtureTime);
+      expect((await db.interviewProcess.findUniqueOrThrow({ where: { id: ours.id } })).companyName).toBe("Original company");
+      expect(await edit(freeTime, "Updated company")).toEqual({ ok: true });
+      expect((await db.round.findUniqueOrThrow({ where: { id: original.id } })).startAt.toISOString()).toBe(freeTime);
+      expect((await db.interviewProcess.findUniqueOrThrow({ where: { id: ours.id } })).companyName).toBe("Updated company");
+    } finally {
+      await db.profile.delete({ where: { id: otherProfile.id } });
+    }
+  });
+
 });
