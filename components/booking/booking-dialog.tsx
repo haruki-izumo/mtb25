@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { addMinutes, format } from "date-fns";
-import { formatInTimeZone } from "date-fns-tz";
+import { addMinutes } from "date-fns";
 import {
   bookRound,
   getProfileProcessesForBooking,
@@ -16,6 +15,8 @@ import {
   getBookableSlots,
   type BookingDuration,
 } from "@/lib/availability";
+import { clockInZone, parseInterviewWallTime, timeInZone } from "@/lib/interview-time";
+import { formatTimezoneLabel } from "@/lib/timezone";
 import { isJobDescriptionFile } from "@/lib/job-description";
 import { ROUND_TYPE_CONFIG } from "@/lib/rounds";
 import type { PhoneCallDirection, RoundType } from "@prisma/client";
@@ -68,6 +69,7 @@ export function BookingDialog({
   const [resumeFileName, setResumeFileName] = useState<string | null>(null);
   const [duration, setDuration] = useState<BookingDuration>(60);
   const [startAt, setStartAt] = useState("");
+  const [manualStart, setManualStart] = useState("");
   const [type, setType] = useState<RoundType>("TECH");
   const [phoneCallDirection, setPhoneCallDirection] =
     useState<PhoneCallDirection>("INCOMING");
@@ -94,6 +96,7 @@ export function BookingDialog({
     if (!open) return;
     setError(null);
     setOverrideAvailability(false);
+    setManualStart("");
     setCreateNew(false);
     setCompanyName("");
     setJobTitle("");
@@ -117,7 +120,7 @@ export function BookingDialog({
     });
 
     const preferred = slots.find((s) => {
-      const h = Number(formatInTimeZone(new Date(s), timeZone, "H"));
+      const h = Number(clockInZone(s, timeZone).slice(11, 13));
       return h === initialHour;
     });
     setStartAt(preferred ?? slots[0] ?? "");
@@ -127,13 +130,17 @@ export function BookingDialog({
   useEffect(() => {
     if (!open) return;
     const preferred = slots.find((s) => {
-      const h = Number(formatInTimeZone(new Date(s), timeZone, "H"));
+      const h = Number(clockInZone(s, timeZone).slice(11, 13));
       return h === initialHour;
     });
     setStartAt(preferred ?? slots[0] ?? "");
   }, [slots, open, initialHour, timeZone]);
 
   if (!open) return null;
+  const manual = isAdmin && overrideAvailability && manualStart
+    ? parseInterviewWallTime(manualStart, timeZone)
+    : null;
+  const previewStart = manual ? manual.ok ? manual.startAt : "" : startAt;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
@@ -142,7 +149,7 @@ export function BookingDialog({
           <div>
             <h3 className="text-lg font-semibold text-slate-900">Book interview</h3>
             <p className="text-sm text-slate-500">
-              {profileLabel} · {dateKey}
+              {profileLabel} · {dateKey} · {formatTimezoneLabel(timeZone)}
             </p>
           </div>
           <button
@@ -174,7 +181,7 @@ export function BookingDialog({
             <span className="mb-1 block font-medium text-slate-700">Start time</span>
             <select
               value={startAt}
-              onChange={(e) => setStartAt(e.target.value)}
+              onChange={(e) => { setManualStart(""); setStartAt(e.target.value); }}
               className="h-10 w-full rounded-xl border border-slate-200 px-3"
               disabled={slots.length === 0 && !overrideAvailability}
             >
@@ -183,12 +190,8 @@ export function BookingDialog({
               ) : (
                 slots.map((s) => (
                   <option key={s} value={s}>
-                    {formatInTimeZone(new Date(s), timeZone, "h:mm a")} –{" "}
-                    {formatInTimeZone(
-                      addMinutes(new Date(s), duration),
-                      timeZone,
-                      "h:mm a",
-                    )}
+                    {timeInZone(s, timeZone, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })} –{" "}
+                    {timeInZone(addMinutes(new Date(s), duration), timeZone, { hour: "numeric", minute: "2-digit" })}
                   </option>
                 ))
               )}
@@ -200,7 +203,7 @@ export function BookingDialog({
               <input
                 type="checkbox"
                 checked={overrideAvailability}
-                onChange={(e) => setOverrideAvailability(e.target.checked)}
+                onChange={(e) => { setOverrideAvailability(e.target.checked); setManualStart(""); }}
               />
               Override availability (admin)
             </label>
@@ -209,18 +212,13 @@ export function BookingDialog({
           {isAdmin && overrideAvailability ? (
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">
-                Custom start (ISO local wall clock)
+                Custom start ({timeZone})
               </span>
               <input
                 type="datetime-local"
+                value={manualStart}
                 className="h-10 w-full rounded-xl border border-slate-200 px-3"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (!v) return;
-                  // Interpret as profile-local by appending and converting via Date — user picks local machine time;
-                  // for admin override we send UTC from the chosen value.
-                  setStartAt(new Date(v).toISOString());
-                }}
+                onChange={(e) => { setError(null); setManualStart(e.target.value); }}
               />
             </label>
           ) : null}
@@ -472,7 +470,15 @@ export function BookingDialog({
                 setError("Add a short about for the client interviewer");
                 return;
               }
-              if (!startAt) {
+              const manual = isAdmin && overrideAvailability && manualStart
+                ? parseInterviewWallTime(manualStart, timeZone)
+                : null;
+              if (manual && !manual.ok) {
+                setError(manual.error);
+                return;
+              }
+              const selectedStartAt = manual?.startAt ?? startAt;
+              if (!selectedStartAt) {
                 setError("Pick a start time");
                 return;
               }
@@ -507,7 +513,7 @@ export function BookingDialog({
                         resumeFileUrl,
                       }
                     : undefined,
-                  startAt,
+                  startAt: selectedStartAt,
                   durationMinutes: duration,
                   type,
                   interviewerName: interviewerName.trim(),
@@ -534,11 +540,9 @@ export function BookingDialog({
           </button>
         </div>
 
-        {startAt ? (
-          <p className="mt-3 text-xs text-slate-400">
-            Stores as UTC · local{" "}
-            {formatInTimeZone(new Date(startAt), timeZone, "MMM d, yyyy h:mm a")}{" "}
-            ({format(new Date(startAt), "O")} machine offset shown in ISO)
+        {previewStart ? (
+          <p className="mt-3 text-xs text-slate-500">
+            Selected: {timeInZone(previewStart, timeZone, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
           </p>
         ) : null}
       </div>

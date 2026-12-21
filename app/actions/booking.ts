@@ -10,11 +10,14 @@ import {
   BOOKING_DURATIONS,
   calendarDateKey,
   getBookableSlots,
+  getBookableSlotsForViewerDay,
   getOpenIntervalsForDay,
   rangesOverlap,
   zonedDateKey,
   type BookingDuration,
 } from "@/lib/availability";
+import { validCalendarDateKey } from "@/lib/interview-time";
+import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 import { validateJobDescriptionText } from "@/lib/job-description";
 
 const bookSchema = z.object({
@@ -326,7 +329,7 @@ export async function getProfileProcessesForBooking(profileId: string) {
   });
 }
 
-/** Open bookable slots for a profile on a calendar day (profile TZ). */
+/** Open bookable slots for a profile on a calendar day in the viewer’s account timezone. */
 export async function getOpenSlotsForProfileDay(input: {
   profileId: string;
   dateKey: string;
@@ -336,7 +339,7 @@ export async function getOpenSlotsForProfileDay(input: {
   const parsed = z
     .object({
       profileId: z.string().min(1),
-      dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dateKey: z.string().refine(validCalendarDateKey, "Invalid date"),
       durationMinutes: z.number().refine((n): n is BookingDuration =>
         (BOOKING_DURATIONS as readonly number[]).includes(n),
       ),
@@ -349,28 +352,34 @@ export async function getOpenSlotsForProfileDay(input: {
     parsed.profileId,
   );
 
-  const profile = await prisma.profile.findUnique({
-    where: { id: parsed.profileId },
-    include: {
-      availabilityRules: true,
-      availabilityOverrides: true,
-      interviewer: { select: { id: true, name: true } },
-      processes: {
-        select: {
-          rounds: {
-            where: { outcome: { not: "CANCELED" } },
-            select: { startAt: true, endAt: true },
+  const [viewer, profile] = await Promise.all([
+    prisma.user.findUnique({ where: { id: session.user.id }, select: { timezone: true } }),
+    prisma.profile.findUnique({
+      where: { id: parsed.profileId },
+      include: {
+        availabilityRules: true,
+        availabilityOverrides: true,
+        interviewer: { select: { id: true, name: true } },
+        processes: {
+          select: {
+            rounds: {
+              where: { outcome: { not: "CANCELED" } },
+              select: { startAt: true, endAt: true },
+            },
           },
         },
       },
-    },
-  });
+    }),
+  ]);
   if (!profile) throw new Error("Profile not found");
 
   const busy = profile.processes.flatMap((p) => p.rounds);
-  const open = getOpenIntervalsForDay({
+  const timeZone = viewer?.timezone || DEFAULT_TIMEZONE;
+  const slots = getBookableSlotsForViewerDay({
     dateKey: parsed.dateKey,
-    timeZone: profile.timezone,
+    profileTimeZone: profile.timezone,
+    viewerTimeZone: timeZone,
+    durationMinutes: parsed.durationMinutes,
     rules: profile.availabilityRules.map((r) => ({
       weekday: r.weekday,
       startMinute: r.startMinute,
@@ -383,19 +392,11 @@ export async function getOpenSlotsForProfileDay(input: {
       type: o.type,
     })),
     busy,
-  });
-
-  const slots = getBookableSlots(open, parsed.durationMinutes).map((d) =>
-    d.toISOString(),
-  );
+  }).map((slot) => slot.toISOString());
 
   return {
-    timeZone: profile.timezone,
+    timeZone,
     interviewer: profile.interviewer,
-    openIntervals: open.map((iv) => ({
-      startAt: iv.startAt.toISOString(),
-      endAt: iv.endAt.toISOString(),
-    })),
     slots,
   };
 }

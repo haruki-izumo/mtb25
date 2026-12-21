@@ -1,10 +1,4 @@
 import type { ProcessStatus, Role, RoundType } from "@prisma/client";
-import {
-  endOfDay,
-  startOfDay,
-  subDays,
-  subYears,
-} from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { memberDirectoryWhere, processAccessWhere } from "@/lib/access";
 import { roundNeedsUpdate } from "@/lib/rounds";
@@ -14,14 +8,8 @@ import {
   getStatusesInGroup,
 } from "@/lib/status";
 
-export type InterviewRange =
-  | "all"
-  | "today"
-  | "7d"
-  | "30d"
-  | "90d"
-  | "1y"
-  | "custom";
+import { interviewRangeBounds, type InterviewRange } from "@/lib/interview-time";
+export type { InterviewRange } from "@/lib/interview-time";
 
 export type InterviewFilters = {
   processId?: string;
@@ -35,29 +23,6 @@ export type InterviewFilters = {
   memberId?: string;
   roundType?: RoundType;
 };
-
-function rangeBounds(filters: InterviewFilters): { gte?: Date; lte?: Date } {
-  const now = new Date();
-  switch (filters.range ?? "all") {
-    case "today":
-      return { gte: startOfDay(now), lte: endOfDay(now) };
-    case "7d":
-      return { gte: subDays(now, 7) };
-    case "30d":
-      return { gte: subDays(now, 30) };
-    case "90d":
-      return { gte: subDays(now, 90) };
-    case "1y":
-      return { gte: subYears(now, 1) };
-    case "custom": {
-      const gte = filters.from ? startOfDay(new Date(filters.from)) : undefined;
-      const lte = filters.to ? endOfDay(new Date(filters.to)) : undefined;
-      return { gte, lte };
-    }
-    default:
-      return {};
-  }
-}
 
 export async function getInterviewSidebarCounts(
   userId: string,
@@ -102,9 +67,10 @@ export async function getInterviewProcesses(
   userId: string,
   role: Role,
   filters: InterviewFilters,
+  timeZone: string,
 ) {
   const now = new Date();
-  const bounds = rangeBounds(filters);
+  const bounds = interviewRangeBounds(filters, timeZone, now);
   const group = filters.group ?? "ALL";
 
   const where = {

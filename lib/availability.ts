@@ -286,6 +286,31 @@ export function formatAvailabilityText(params: {
   return lines.join("\n");
 }
 
+/**
+ * Filter whole, profile-validated slots by the calendar date shown to the viewer.
+ * Generate slots before filtering so a midnight crossing cannot re-anchor the slot grid.
+ */
+export function getBookableSlotsForViewerDay(params: {
+  dateKey: string;
+  viewerTimeZone: string;
+  profileTimeZone: string;
+  durationMinutes: BookingDuration;
+  rules: AvailabilityRuleInput[];
+  overrides: AvailabilityOverrideInput[];
+  busy: BusyInterval[];
+}) {
+  const start = localMinutesToUtc(params.dateKey, 0, params.viewerTimeZone);
+  const end = localDayEndUtc(params.dateKey, params.viewerTimeZone);
+  const firstProfileDay = zonedDateKey(start, params.profileTimeZone);
+  const lastProfileDay = zonedDateKey(new Date(end.getTime() - 1), params.profileTimeZone);
+  const slots: Date[] = [];
+  for (let day = firstProfileDay; day <= lastProfileDay; day = addDaysToKey(day, 1)) {
+    const open = getOpenIntervalsForDay({ ...params, dateKey: day, timeZone: params.profileTimeZone });
+    slots.push(...getBookableSlots(open, params.durationMinutes).filter((slot) => slot >= start && slot < end));
+  }
+  return slots;
+}
+
 /** Shift a YYYY-MM-DD calendar key by `days` (pure calendar math, no timezone). */
 export function addDaysToKey(dateKey: string, days: number): string {
   const d = new Date(`${dateKey}T00:00:00.000Z`);

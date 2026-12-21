@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { addMinutes } from "date-fns";
-import { formatInTimeZone } from "date-fns-tz";
 import {
   bookRound,
   getOpenSlotsForProfileDay,
@@ -16,6 +15,7 @@ import {
   BOOKING_DURATIONS,
   type BookingDuration,
 } from "@/lib/availability";
+import { clockInZone, parseInterviewWallTime, timeInZone } from "@/lib/interview-time";
 import { isJobDescriptionFile } from "@/lib/job-description";
 import { ROUND_TYPE_CONFIG } from "@/lib/rounds";
 import type { PhoneCallDirection, RoundType } from "@prisma/client";
@@ -38,24 +38,26 @@ export function CreateInterviewDialog({
   onClose,
   profiles,
   isAdmin,
+  timeZone,
 }: {
   open: boolean;
   onClose: () => void;
   profiles: ProfileOption[];
   isAdmin: boolean;
+  timeZone: string;
 }) {
   const [pending, startTransition] = useTransition();
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
   const [dateKey, setDateKey] = useState(() =>
-    new Date().toISOString().slice(0, 10),
+    clockInZone(new Date(), timeZone).slice(0, 10),
   );
   const [duration, setDuration] = useState<BookingDuration>(60);
   const [slots, setSlots] = useState<string[]>([]);
-  const [timeZone, setTimeZone] = useState("UTC");
   const [interviewerName, setInterviewerName] = useState<string | null>(null);
   const [clientInterviewerName, setClientInterviewerName] = useState("");
   const [clientInterviewerAbout, setClientInterviewerAbout] = useState("");
   const [startAt, setStartAt] = useState("");
+  const [manualStart, setManualStart] = useState("");
   const [type, setType] = useState<RoundType>("TECH");
   const [phoneCallDirection, setPhoneCallDirection] =
     useState<PhoneCallDirection>("INCOMING");
@@ -81,6 +83,7 @@ export function CreateInterviewDialog({
     if (!open) return;
     setError(null);
     setOverrideAvailability(false);
+    setManualStart("");
     setMeetingLink("");
     setPhoneCallDirection("INCOMING");
     setPhoneNumber("");
@@ -115,7 +118,6 @@ export function CreateInterviewDialog({
         ]);
         if (cancelled) return;
         setSlots(slotData.slots);
-        setTimeZone(slotData.timeZone);
         setInterviewerName(slotData.interviewer?.name ?? null);
         setStartAt(slotData.slots[0] ?? "");
         setProcesses(processList);
@@ -170,7 +172,7 @@ export function CreateInterviewDialog({
             </span>
             <select
               value={profileId}
-              onChange={(e) => setProfileId(e.target.value)}
+              onChange={(e) => { setManualStart(""); setProfileId(e.target.value); }}
               className="h-10 w-full rounded-xl border border-slate-200 px-3"
             >
               {profiles.length === 0 ? (
@@ -186,11 +188,11 @@ export function CreateInterviewDialog({
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Date</span>
+            <span className="mb-1 block font-medium text-slate-700">Date ({timeZone})</span>
             <input
               type="date"
               value={dateKey}
-              onChange={(e) => setDateKey(e.target.value)}
+              onChange={(e) => { setManualStart(""); setDateKey(e.target.value); }}
               className="h-10 w-full rounded-xl border border-slate-200 px-3"
             />
           </label>
@@ -226,7 +228,7 @@ export function CreateInterviewDialog({
             </span>
             <select
               value={startAt}
-              onChange={(e) => setStartAt(e.target.value)}
+              onChange={(e) => { setManualStart(""); setStartAt(e.target.value); }}
               className="h-10 w-full rounded-xl border border-slate-200 px-3"
               disabled={loadingSlots || (slots.length === 0 && !overrideAvailability)}
             >
@@ -237,12 +239,8 @@ export function CreateInterviewDialog({
               ) : (
                 slots.map((s) => (
                   <option key={s} value={s}>
-                    {formatInTimeZone(new Date(s), timeZone, "h:mm a")} –{" "}
-                    {formatInTimeZone(
-                      addMinutes(new Date(s), duration),
-                      timeZone,
-                      "h:mm a",
-                    )}
+                    {timeInZone(s, timeZone, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })} –{" "}
+                    {timeInZone(addMinutes(new Date(s), duration), timeZone, { hour: "numeric", minute: "2-digit" })}
                   </option>
                 ))
               )}
@@ -254,7 +252,7 @@ export function CreateInterviewDialog({
               <input
                 type="checkbox"
                 checked={overrideAvailability}
-                onChange={(e) => setOverrideAvailability(e.target.checked)}
+                onChange={(e) => { setOverrideAvailability(e.target.checked); setManualStart(""); }}
               />
               Override availability (admin)
             </label>
@@ -263,16 +261,13 @@ export function CreateInterviewDialog({
           {isAdmin && overrideAvailability ? (
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">
-                Custom start
+                Custom start ({timeZone})
               </span>
               <input
                 type="datetime-local"
+                value={manualStart}
                 className="h-10 w-full rounded-xl border border-slate-200 px-3"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (!v) return;
-                  setStartAt(new Date(v).toISOString());
-                }}
+                onChange={(e) => { setError(null); setManualStart(e.target.value); }}
               />
             </label>
           ) : null}
@@ -503,6 +498,8 @@ export function CreateInterviewDialog({
             type="button"
             disabled={
               pending ||
+              loadingSlots ||
+              !dateKey ||
               !profileId ||
               (!startAt && !overrideAvailability) ||
               !interviewerName
@@ -522,7 +519,15 @@ export function CreateInterviewDialog({
                 setError("Add a short about for the client interviewer");
                 return;
               }
-              if (!startAt) {
+              const manual = isAdmin && overrideAvailability && manualStart
+                ? parseInterviewWallTime(manualStart, timeZone)
+                : null;
+              if (manual && !manual.ok) {
+                setError(manual.error);
+                return;
+              }
+              const selectedStartAt = manual?.startAt ?? startAt;
+              if (!selectedStartAt) {
                 setError("Pick a start time");
                 return;
               }
@@ -557,7 +562,7 @@ export function CreateInterviewDialog({
                         resumeFileUrl,
                       }
                     : undefined,
-                  startAt,
+                  startAt: selectedStartAt,
                   durationMinutes: duration,
                   type,
                   interviewerName,

@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { format, parseISO } from "date-fns";
-import { formatInTimeZone } from "date-fns-tz";
 import {
   addDaysToKey,
   localDayEndUtc,
@@ -32,6 +31,7 @@ import {
   ROUND_OUTCOME_CONFIG,
   ROUND_TYPE_CONFIG,
 } from "@/lib/rounds";
+import { clockInZone, timeInZone } from "@/lib/interview-time";
 import { countryFlag, formatTimezoneLabel } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
@@ -175,9 +175,10 @@ export function AvailabilityView({
   const tz = viewerTimeZone;
   const weekKey = weekStartKey ?? days[0]?.dateKey ?? null;
   const now = new Date();
-  const nowKey = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const nowHour = Number(formatInTimeZone(now, tz, "H"));
-  const nowMinute = Number(formatInTimeZone(now, tz, "m"));
+  const localNow = clockInZone(now, tz);
+  const nowKey = localNow.slice(0, 10);
+  const nowHour = Number(localNow.slice(11, 13));
+  const nowMinute = Number(localNow.slice(14, 16));
 
   function navigate(next: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -293,10 +294,9 @@ export function AvailabilityView({
     const start = localMinutesToUtc(dateKey, rule.startMinute, subjectTimezone);
     const end = localMinutesToUtc(dateKey, rule.endMinute, subjectTimezone);
     const fmt = (d: Date, withDay: boolean) =>
-      formatInTimeZone(d, tz, withDay ? "EEE h:mma" : "h:mma").toLowerCase();
+      timeInZone(d, tz, { ...(withDay ? { weekday: "short" } : {}), hour: "numeric", minute: "2-digit" }).toLowerCase();
     const sameDay =
-      formatInTimeZone(start, tz, "yyyy-MM-dd") ===
-      formatInTimeZone(end, tz, "yyyy-MM-dd");
+      clockInZone(start, tz).slice(0, 10) === clockInZone(end, tz).slice(0, 10);
     return `${fmt(start, true).replace(/^\w/, (c) => c.toUpperCase())} – ${fmt(end, !sameDay).replace(/^\w/, (c) => c.toUpperCase())}`;
   }
 
@@ -537,7 +537,7 @@ export function AvailabilityView({
               {hours.map((hour) => (
                 <div key={hour} className="contents">
                   <div className="border-b border-slate-50 py-2 pr-2 text-right text-[11px] text-slate-400">
-                    {format(new Date().setHours(hour, 0, 0, 0), "h a")}
+                    {`${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`}
                   </div>
                   {days.map((d) => {
                     const cellKey = `${d.dateKey}-${hour}`;
@@ -900,8 +900,7 @@ function MeetingHoverCard({
           const start = new Date(meeting.startAt);
           const end = new Date(meeting.endAt);
           const sameDay =
-            formatInTimeZone(start, timeZone, "yyyy-MM-dd") ===
-            formatInTimeZone(end, timeZone, "yyyy-MM-dd");
+            clockInZone(start, timeZone).slice(0, 10) === clockInZone(end, timeZone).slice(0, 10);
           const type = ROUND_TYPE_CONFIG[meeting.type];
           const TypeIcon = type.icon;
           const outcome = ROUND_OUTCOME_CONFIG[meeting.outcome];
@@ -923,9 +922,9 @@ function MeetingHoverCard({
                 {meeting.companyName} | {meeting.jobTitle}
               </p>
               <p className="mt-1 text-xs text-slate-600">
-                {formatInTimeZone(start, timeZone, "EEE MMM d · h:mm a")}
+                {timeInZone(start, timeZone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
                 {" – "}
-                {formatInTimeZone(end, timeZone, sameDay ? "h:mm a" : "EEE MMM d · h:mm a")}
+                {timeInZone(end, timeZone, { ...(sameDay ? {} : { weekday: "short", month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
               </p>
               <p className="mt-1 text-xs text-slate-600">
                 {countryFlag(meeting.profileCountry)} {meeting.profileCode}.
