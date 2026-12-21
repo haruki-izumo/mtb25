@@ -91,6 +91,7 @@ model User {
   ownedProcesses       InterviewProcess[] @relation("ProcessOwner")
   bookedRounds         Round[]            @relation("RoundBookedBy")
   ownedApplications    Application[]      @relation("ApplicationOwner")
+  savedJobPostings     SavedJobPosting[]
   ownedFollowUps       Application[]      @relation("ApplicationFollowUpOwner")
   memberDailyBidPlans  MemberDailyBidPlan[]
 
@@ -624,4 +625,52 @@ model ChatPushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+enum JobPostingRegion {
+  US
+  EU
+  PH
+}
+
+model SavedJobPosting {
+  id          String             @id @default(cuid())
+  ownerId     String
+  owner       User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  company     String
+  location    String             @default("")
+  sourceUrl   String
+  description String             @default("")
+  regions     JobPostingRegion[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([ownerId, sourceUrl])
+  @@index([ownerId, createdAt, id])
+}
+
+model ImportedJobPosting {
+  id          String             @id @default(cuid())
+  source      String
+  sourceId    String
+  title       String
+  company     String
+  location    String             @default("")
+  sourceUrl   String
+  description String             @default("")
+  regions     JobPostingRegion[]
+  publishedAt DateTime?
+  lastSeenAt  DateTime
+  createdAt   DateTime           @default(now())
+
+  @@unique([source, sourceId])
+  @@index([publishedAt, createdAt, id])
+  @@index([lastSeenAt])
+}
+
+model JobPostingFeedSync {
+  source        String    @id
+  lastAttemptAt DateTime
+  lastSuccessAt DateTime?
 }

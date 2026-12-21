@@ -222,3 +222,21 @@ does not block message sends. The service worker never caches private content.
 ### Follow-up queue
 
 Open **Follow-ups** to see due and overdue application steps, later follow-ups, upcoming booked interviews, and records missing a next step. Members see assigned profiles; designated interviewers can view, but not edit, their profiles' follow-up plans. Admins can view all profiles. To schedule a step, choose an eligible owner, write the action, and pick a calendar date. This is separate from application ownership and does not change bid totals. Marking a step done clears the plan; an open application returns to the missing-step list until another step is scheduled. Interview times and “today” use your account timezone. No messages or reminders are sent.
+
+### Job Postings
+
+Open **Jobs** while signed in. The shared feed imports recent remote listings from
+Jobicy and filters them by United States, European Union, or Philippines. Region
+tags are discovery filters; check each original listing for country eligibility.
+Save a listing or paste a posting into **My saved jobs**. Saved jobs are private
+to their owner and don't count as applications.
+
+A signed-in visit can refresh stale feed data in the background. The database
+allows at most one sync attempt per hour across app instances. Old feed entries
+age out after seven days without being seen; absence does not prove a listing
+closed. Privately saved copies are not removed. To refresh even on days nobody
+visits the page, configure a scheduler to send a `POST /api/job-postings/sync`
+with `Authorization: Bearer <JOB_POSTING_SYNC_SECRET>`, using a random secret of
+at least 32 characters and storing it in the server and scheduler's secret
+settings. Never include the secret in a URL. An hourly or slower cadence is
+sufficient, and no separate scheduler is required for visit-driven refresh.
