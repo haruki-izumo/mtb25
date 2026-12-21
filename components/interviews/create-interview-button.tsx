@@ -7,9 +7,11 @@ import { CreateInterviewDialog } from "@/components/booking/create-interview-dia
 export function CreateInterviewButton({
   profiles,
   isAdmin,
+  timeZone,
 }: {
   profiles: { id: string; label: string }[];
   isAdmin: boolean;
+  timeZone: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -23,12 +25,13 @@ export function CreateInterviewButton({
         <Plus className="size-4" />
         New interview
       </button>
-      <CreateInterviewDialog
-        open={open}
+      {open && <CreateInterviewDialog
+        open
         onClose={() => setOpen(false)}
         profiles={profiles}
         isAdmin={isAdmin}
-      />
+        timeZone={timeZone}
+      />}
     </>
   );
 }

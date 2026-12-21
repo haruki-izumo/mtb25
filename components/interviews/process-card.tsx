@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
 import {
   addRoundToProcess,
@@ -16,6 +15,7 @@ import {
   extractJobDescriptionFile,
   uploadResumeFile,
 } from "@/app/actions/uploads";
+import { clockInZone, parseInterviewWallTime, timeInZone } from "@/lib/interview-time";
 import { isJobDescriptionFile } from "@/lib/job-description";
 import { getStatusConfig, STATUS_CONFIG } from "@/lib/status";
 import {
@@ -122,7 +122,7 @@ export function ProcessCard({
             {countryFlag(process.profile.country)} {process.profile.code}.
             {process.profile.displayName} · {process.roundCount} rounds
             {process.nextRoundAt
-              ? ` · Next: ${formatInTimeZone(new Date(process.nextRoundAt), timeZone, "MMM d, h:mm a")}`
+              ? ` · Next: ${timeInZone(process.nextRoundAt, timeZone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
               : ""}
           </p>
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
@@ -267,17 +267,13 @@ export function ProcessCard({
                   : ""}
               </div>
               <p className="mt-1 text-xs text-slate-500">
-                {formatInTimeZone(
-                  new Date(round.startAt),
-                  timeZone,
-                  "MMM d · h:mm a",
-                )}
+                {timeInZone(round.startAt, timeZone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
                 {" – "}
-                {formatInTimeZone(
-                  new Date(round.endAt),
-                  timeZone,
-                  "h:mm a",
-                )}
+                {timeInZone(round.endAt, timeZone, {
+                  ...(clockInZone(round.startAt, timeZone).slice(0, 10) !== clockInZone(round.endAt, timeZone).slice(0, 10)
+                    ? { month: "short", day: "numeric" } : {}),
+                  hour: "numeric", minute: "2-digit", timeZoneName: "short",
+                })}
               </p>
               <p className="mt-1 truncate text-xs text-slate-600">
                 Ours: {round.interviewerName}
@@ -347,6 +343,7 @@ export function ProcessCard({
       {addingRound ? (
         <AddRoundDialog
           processId={process.id}
+          timeZone={timeZone}
           isAdmin={isAdmin}
           onClose={() => setAddingRound(false)}
           onSaved={() => setAddingRound(false)}
@@ -360,8 +357,6 @@ const INPUT_CLASS =
   "h-10 w-full rounded-xl border border-slate-200 px-3 text-sm";
 const FILE_INPUT_CLASS =
   "block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-800";
-
-const LOCAL_INPUT_FORMAT = "yyyy-MM-dd'T'HH:mm";
 
 function EditProcessDialog({
   process,
@@ -390,7 +385,7 @@ function EditProcessDialog({
       roundId: r.id,
       roundNumber: r.roundNumber,
       type: r.type,
-      start: formatInTimeZone(new Date(r.startAt), timeZone, LOCAL_INPUT_FORMAT),
+      start: clockInZone(r.startAt, timeZone).slice(0, 16),
       duration: Math.round(
         (new Date(r.endAt).getTime() - new Date(r.startAt).getTime()) / 60000,
       ),
@@ -598,14 +593,28 @@ function EditProcessDialog({
                 setError("Every round needs a start time");
                 return;
               }
-              const rounds = roundTimes.map((rt) => {
-                const start = fromZonedTime(rt.start, timeZone);
-                return {
+              const rounds: { roundId: string; startAt: string; endAt: string }[] = [];
+              for (const rt of roundTimes) {
+                const original = process.rounds.find((round) => round.id === rt.roundId);
+                if (!original) continue;
+                const sameStart = rt.start === clockInZone(original.startAt, timeZone).slice(0, 16);
+                const sameDuration = rt.duration === Math.round(
+                  (new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) / 60_000,
+                );
+                if (sameStart && sameDuration) continue; // Do not reinterpret existing UTC values.
+                const parsed = sameStart
+                  ? { ok: true as const, startAt: original.startAt }
+                  : parseInterviewWallTime(rt.start, timeZone);
+                if (!parsed.ok) {
+                  setError(`Round ${rt.roundNumber}: ${parsed.error}`);
+                  return;
+                }
+                rounds.push({
                   roundId: rt.roundId,
-                  startAt: start.toISOString(),
-                  endAt: new Date(start.getTime() + rt.duration * 60000).toISOString(),
-                };
-              });
+                  startAt: parsed.startAt,
+                  endAt: new Date(new Date(parsed.startAt).getTime() + rt.duration * 60_000).toISOString(),
+                });
+              }
               startTransition(async () => {
                 const timesResult = await updateRoundTimes({
                   processId: process.id,
@@ -641,11 +650,13 @@ function EditProcessDialog({
 
 function AddRoundDialog({
   processId,
+  timeZone,
   isAdmin,
   onClose,
   onSaved,
 }: {
   processId: string;
+  timeZone: string;
   isAdmin: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -692,7 +703,7 @@ function AddRoundDialog({
           />
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
-              Start (local)
+              Start ({timeZone})
             </span>
             <input
               type="datetime-local"
@@ -809,10 +820,15 @@ function AddRoundDialog({
                 setError("Add a short about for the client interviewer");
                 return;
               }
+              const start = parseInterviewWallTime(localStart, timeZone);
+              if (!start.ok) {
+                setError(start.error);
+                return;
+              }
               startTransition(async () => {
                 const result = await addRoundToProcess({
                   processId,
-                  startAt: new Date(localStart).toISOString(),
+                  startAt: start.startAt,
                   durationMinutes: duration,
                   type,
                   interviewerName: interviewerName.trim(),

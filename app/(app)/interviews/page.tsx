@@ -14,7 +14,7 @@ import {
   type InterviewRange,
 } from "@/lib/interviews-data";
 import type { StatusGroupId } from "@/lib/status";
-import { countryFlag } from "@/lib/timezone";
+import { countryFlag, formatTimezoneLabel } from "@/lib/timezone";
 import { getPreferredTimezone } from "@/app/actions/settings";
 import { canEditProcess } from "@/lib/interview-permissions";
 
@@ -48,7 +48,7 @@ export default async function InterviewsPage({
 
   const [counts, processes, options] = await Promise.all([
     getInterviewSidebarCounts(session.user.id, session.user.role),
-    getInterviewProcesses(session.user.id, session.user.role, filters),
+    getInterviewProcesses(session.user.id, session.user.role, filters, timeZone),
     getInterviewFilterOptions(session.user.id, session.user.role),
   ]);
 
@@ -65,11 +65,12 @@ export default async function InterviewsPage({
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Interviews</h1>
             <p className="text-sm text-slate-500">
-              {processes.length} process{processes.length === 1 ? "" : "es"}
+              {processes.length} process{processes.length === 1 ? "" : "es"} · Your time: {formatTimezoneLabel(timeZone)}
             </p>
           </div>
           {session.user.role !== "INTERVIEWER" ? (
             <CreateInterviewButton
+              timeZone={timeZone}
               isAdmin={session.user.role === "ADMIN"}
               profiles={options.profiles.map((p) => ({
                 id: p.id,
