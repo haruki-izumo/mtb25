@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
 import { z } from "zod";
-import type { ProcessStatus, RoundOutcome, RoundType } from "@prisma/client";
+import type { Prisma, ProcessStatus, RoundOutcome, RoundType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { withBookingTransaction } from "@/lib/booking-transaction";
 import {
@@ -161,77 +161,53 @@ const processDetailsSchema = z.object({
 
 export type UpdateProcessDetailsResult = { ok: true } | { ok: false; error: string };
 
+const roundTimeChangesSchema = z.array(z.object({
+  roundId: z.string().min(1),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+})).max(100).refine(
+  (rounds) => new Set(rounds.map((round) => round.roundId)).size === rounds.length,
+  "Each round may be changed only once",
+);
+const roundTimesSchema = z.object({
+  processId: z.string().min(1),
+  rounds: roundTimeChangesSchema,
+});
+const processEditSchema = processDetailsSchema.extend({
+  rounds: roundTimeChangesSchema.default([]),
+});
+
+type RoundTimeChanges = z.output<typeof roundTimeChangesSchema>;
+type ProcessDetailsUpdate = {
+  companyName: string;
+  jobTitle: string;
+  jobUrl: string | null;
+  jobDescription: string | null;
+  resumeFileUrl: string | null;
+};
+
 export async function updateProcessDetails(
-  input: z.input<typeof processDetailsSchema>,
+  input: z.input<typeof processEditSchema>,
 ): Promise<UpdateProcessDetailsResult> {
-  const parsed = processDetailsSchema.safeParse(input);
+  const parsed = processEditSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const data = parsed.data;
+  const { processId, companyName, jobTitle, jobUrl, jobDescription, resumeFileUrl, rounds } = parsed.data;
 
-  const session = await requireSession();
-  const process = await prisma.interviewProcess.findUnique({
-    where: { id: data.processId },
-    select: { id: true, profileId: true, ownerMemberId: true, resumeFileUrl: true },
-  });
-  if (!process) return { ok: false, error: "Interview not found" };
-  if (!canEditProcess(session.user, process.ownerMemberId)) {
-    return {
-      ok: false,
-      error: "Only the member who added this interview or the CEO can edit it",
-    };
-  }
-  await assertCanAccessProfile(session.user.id, session.user.role, process.profileId);
-
-  let jobDescription: string | null = null;
-  if (data.jobDescription.trim()) {
-    const checked = validateJobDescriptionText(data.jobDescription);
+  let description: string | null = null;
+  if (jobDescription.trim()) {
+    const checked = validateJobDescriptionText(jobDescription);
     if (!checked.ok) return { ok: false, error: checked.error };
-    jobDescription = checked.text;
+    description = checked.text;
   }
 
-  const resumeFileUrl = data.resumeFileUrl || null;
-  await prisma.interviewProcess.update({
-    where: { id: process.id },
-    data: {
-      companyName: data.companyName,
-      jobTitle: data.jobTitle,
-      jobUrl: data.jobUrl || null,
-      jobDescription,
-      resumeFileUrl,
-    },
+  return saveProcessEdit(processId, rounds, {
+    companyName, jobTitle, jobUrl: jobUrl || null, jobDescription: description, resumeFileUrl: resumeFileUrl || null,
   });
-
-  // Replaced or removed resume → drop the old stored file.
-  if (process.resumeFileUrl && process.resumeFileUrl !== resumeFileUrl) {
-    try {
-      await deleteStoredFileByUrl(process.resumeFileUrl);
-    } catch {
-      /* best-effort */
-    }
-  }
-
-  revalidatePath("/interviews");
-  revalidatePath("/meetings");
-  revalidatePath("/");
-  return { ok: true };
 }
 
-const roundTimesSchema = z.object({
-  processId: z.string().min(1),
-  rounds: z
-    .array(
-      z.object({
-        roundId: z.string().min(1),
-        startAt: z.string().datetime(),
-        endAt: z.string().datetime(),
-      }),
-    )
-    .max(100),
-});
-
-/** Reschedule rounds of a process (creator or CEO only). */
+/** Standalone rescheduling uses the same locking and validation as a combined edit. */
 export async function updateRoundTimes(
   input: z.input<typeof roundTimesSchema>,
 ): Promise<UpdateProcessDetailsResult> {
@@ -239,80 +215,98 @@ export async function updateRoundTimes(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const data = parsed.data;
-  if (data.rounds.length === 0) return { ok: true };
+  return saveProcessEdit(parsed.data.processId, parsed.data.rounds);
+}
 
+async function saveProcessEdit(
+  processId: string,
+  rounds: RoundTimeChanges,
+  details?: ProcessDetailsUpdate,
+): Promise<UpdateProcessDetailsResult> {
   const session = await requireSession();
-  const result = await withBookingTransaction<UpdateProcessDetailsResult>(async (tx) => {
+  const result = await withBookingTransaction<
+    { ok: true; oldResume: string | null } | { ok: false; error: string }
+  >(async (tx) => {
     const process = await tx.interviewProcess.findUnique({
-      where: { id: data.processId },
+      where: { id: processId },
       select: {
         id: true,
         profileId: true,
         ownerMemberId: true,
-        rounds: { select: { id: true, startAt: true, endAt: true } },
+        resumeFileUrl: true,
+        rounds: { select: { id: true, startAt: true, endAt: true, interviewerName: true, outcome: true } },
       },
     });
     if (!process) return { ok: false, error: "Interview not found" };
     if (!canEditProcess(session.user, process.ownerMemberId)) {
-      return {
-        ok: false,
-        error: "Only the member who added this interview or the CEO can edit it",
-      };
+      return { ok: false, error: "Only the member who added this interview or the CEO can edit it" };
     }
     await assertCanAccessProfile(session.user.id, session.user.role, process.profileId, tx);
 
     const existing = new Map(process.rounds.map((r) => [r.id, r]));
-    const changes: { id: string; startAt: Date; endAt: Date }[] = [];
-    for (const r of data.rounds) {
+    const changes: typeof process.rounds = [];
+    for (const r of rounds) {
       const current = existing.get(r.roundId);
       if (!current) return { ok: false, error: "Round not found" };
       const startAt = new Date(r.startAt);
       const endAt = new Date(r.endAt);
-      if (endAt <= startAt) {
-        return { ok: false, error: "Round end must be after its start" };
-      }
-      if (
-        current.startAt.getTime() !== startAt.getTime() ||
-        current.endAt.getTime() !== endAt.getTime()
-      ) {
-        changes.push({ id: r.roundId, startAt, endAt });
-      }
-    }
-    if (changes.length === 0) return { ok: true };
-
-    const changedIds = new Set(changes.map((c) => c.id));
-    // Final schedule of this profile's rounds after the edit, to check overlaps.
-    const others = await tx.round.findMany({
-      where: {
-        outcome: { not: "CANCELED" },
-        process: { profileId: process.profileId },
-        id: { notIn: [...changedIds] },
-      },
-      select: { startAt: true, endAt: true },
-    });
-    for (let i = 0; i < changes.length; i++) {
-      const c = changes[i];
-      const clash =
-        others.some((o) => rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt)) ||
-        changes.some(
-          (o, j) => j !== i && rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt),
-        );
-      if (clash) {
-        return { ok: false, error: "New time conflicts with another round" };
+      if (endAt <= startAt) return { ok: false, error: "Round end must be after its start" };
+      if (current.startAt.getTime() !== startAt.getTime() || current.endAt.getTime() !== endAt.getTime()) {
+        changes.push({ ...current, startAt, endAt });
       }
     }
 
-    for (const change of changes) {
-      await tx.round.update({
-        where: { id: change.id },
-        data: { startAt: change.startAt, endAt: change.endAt },
+    const active = changes.filter((r) => r.outcome !== "CANCELED");
+    if (active.length > 0) {
+      const names = [...new Set(active.map((r) => r.interviewerName).filter((name) => name.trim()))];
+      const scopes: Prisma.RoundWhereInput[] = [
+        { process: { profileId: process.profileId } },
+        ...names.map((name): Prisma.RoundWhereInput => ({ interviewerName: { equals: name, mode: "insensitive" } })),
+      ];
+      const others = await tx.round.findMany({
+        where: {
+          outcome: { not: "CANCELED" },
+          id: { notIn: changes.map((r) => r.id) },
+          startAt: { lt: new Date(Math.max(...active.map((r) => r.endAt.getTime()))) },
+          endAt: { gt: new Date(Math.min(...active.map((r) => r.startAt.getTime()))) },
+          OR: scopes,
+        },
+        select: { startAt: true, endAt: true, interviewerName: true, process: { select: { profileId: true } } },
       });
+      for (let i = 0; i < active.length; i++) {
+        const c = active[i];
+        const overlap = (o: { startAt: Date; endAt: Date }) => rangesOverlap(o.startAt, o.endAt, c.startAt, c.endAt);
+        if (others.some((o) => o.process.profileId === process.profileId && overlap(o)) ||
+            active.some((o, j) => j !== i && overlap(o))) {
+          return { ok: false, error: "New time conflicts with another round" };
+        }
+        if (c.interviewerName.trim() && others.some((o) =>
+          o.interviewerName.toLowerCase() === c.interviewerName.toLowerCase() && overlap(o)
+        )) {
+          return { ok: false, error: "This interviewer is already booked for the new time" };
+        }
+      }
     }
-    return { ok: true };
-  });
-  if (!result.ok) return result;
 
+    // Everything above this point validates before any writes. Both writes use
+    // the same transaction, so an unexpected write failure also rolls back both.
+    for (const { id, startAt, endAt } of changes) {
+      await tx.round.update({ where: { id }, data: { startAt, endAt } });
+    }
+    if (details) {
+      await tx.interviewProcess.update({ where: { id: process.id }, data: details });
+    }
+    return { ok: true, oldResume: details && process.resumeFileUrl !== details.resumeFileUrl ? process.resumeFileUrl : null };
+  });
+
+  if (!result.ok) return result;
+  if (result.oldResume) {
+    try {
+      await deleteStoredFileByUrl(result.oldResume);
+    } catch {
+      /* best-effort; do not delete any file until the edit commits */
+    }
+  }
   revalidatePath("/interviews");
   revalidatePath("/meetings");
   revalidatePath("/availability");
