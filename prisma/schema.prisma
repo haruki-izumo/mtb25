@@ -643,6 +643,7 @@ model SavedJobPosting {
   sourceUrl   String
   description String             @default("")
   regions     JobPostingRegion[]
+  markedAppliedAt DateTime?
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 

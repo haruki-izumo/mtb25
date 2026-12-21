@@ -2,7 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { FirstJobFeedRefresh } from "@/components/job-postings/first-feed-refresh";
-import { JobPostingForm, RemoveSavedPosting, SaveImportedPosting } from "@/components/job-postings/job-posting-form";
+import { JobAppliedControl, JobPostingForm, RemoveSavedPosting, SaveImportedPosting } from "@/components/job-postings/job-posting-form";
 import { requireRenderSession } from "@/lib/auth-helpers";
 import {
   JOB_POSTING_FEED_SOURCE, JOB_POSTING_MARKETS, JOB_POSTING_PAGE_SIZE,
@@ -50,13 +50,22 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
   }
   const items = view === "saved" ? saved : imported;
   const hasNext = items.length > JOB_POSTING_PAGE_SIZE && page < 9999;
+  const visible = items.slice(0, JOB_POSTING_PAGE_SIZE);
+  const feedUrls = view === "feed"
+    ? visible.flatMap(({ sourceUrl }) => normalizeJobPostingUrl(sourceUrl) ?? [])
+    : [];
+  const privateFeedCopies = feedUrls.length ? await prisma.savedJobPosting.findMany({
+    where: { ownerId: user.id, sourceUrl: { in: feedUrls } },
+    select: { id: true, sourceUrl: true, markedAppliedAt: true },
+  }) : [];
+  const copyByUrl = new Map(privateFeedCopies.map((posting) => [posting.sourceUrl, posting]));
 
   return (
     <AppShell>
       <div className="mx-auto max-w-5xl space-y-5">
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold text-slate-950">Job Postings</h1>
-          <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Saving a job does not submit or count an application.</p>
+          <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Applied status is private and does not submit or count an application.</p>
         </header>
         <nav className="flex flex-wrap gap-2" aria-label="Job posting views">
           <Link className={cn(filter, view === "feed" ? active : inactive)} aria-current={view === "feed" ? "page" : undefined} href={jobPostingsHref("feed", region)} prefetch={false}>Job feed</Link>
@@ -87,8 +96,10 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
           {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
             {view === "saved" ? "No saved jobs in this view." : "No recently imported jobs match this view."}
           </p>}
-          {items.slice(0, JOB_POSTING_PAGE_SIZE).map((posting) => {
+          {visible.map((posting) => {
             const sourceUrl = normalizeJobPostingUrl(posting.sourceUrl);
+            const copy = "markedAppliedAt" in posting ? posting : copyByUrl.get(sourceUrl ?? "");
+            const applied = !!copy?.markedAppliedAt;
             return (
               <article key={posting.id} className={cn(panel, "min-w-0 space-y-3 [overflow-wrap:anywhere]")}>
                 <div>
@@ -106,13 +117,15 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
                 </details>}
                 {sourceUrl && <a className="block w-fit text-sm font-medium text-blue-800 underline" href={sourceUrl}
                   target="_blank" rel="noopener noreferrer">Open original posting ({new URL(sourceUrl).hostname})</a>}
+                <JobAppliedControl key={`${copy?.id ?? posting.id}:${applied}`}
+                  id={copy?.id ?? posting.id} saved={!!copy} applied={applied} />
                 {view === "saved" ? <>
                   <details className="text-sm">
                     <summary className="w-fit cursor-pointer font-medium text-blue-800 underline">Edit saved posting</summary>
                     <JobPostingForm posting={posting} />
                   </details>
                   <RemoveSavedPosting id={posting.id} />
-                </> : <SaveImportedPosting id={posting.id} />}
+                </> : copy ? <p className="text-sm text-slate-600">Saved to My saved jobs</p> : <SaveImportedPosting id={posting.id} />}
               </article>
             );
           })}

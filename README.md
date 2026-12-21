@@ -229,7 +229,10 @@ Open **Jobs** while signed in. The shared feed imports recent remote listings fr
 Jobicy and filters them by United States, European Union, or Philippines. Region
 tags are discovery filters; check each original listing for country eligibility.
 Save a listing or paste a posting into **My saved jobs**. Saved jobs are private
-to their owner and don't count as applications.
+to their owner and don't count as applications. Use **Mark as applied** on any
+listing to track it privately. Marking a feed listing also saves a copy;
+**Undo applied** clears the status without removing the saved copy. Neither
+action submits an application or affects bid totals.
 
 A signed-in visit can refresh stale feed data in the background. The database
 allows at most one sync attempt per hour across app instances. Old feed entries
