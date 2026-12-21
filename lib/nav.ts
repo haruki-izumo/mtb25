@@ -3,6 +3,7 @@ import {
   Calendar,
   CalendarDays,
   ClipboardList,
+  ListTodo,
   FolderKanban,
   Home,
   MessageSquare,
@@ -26,6 +27,7 @@ export const PRIMARY_NAV: NavItem[] = [
   { href: "/availability", label: "Availability", icon: Calendar },
   { href: "/interviews", label: "Interview", icon: Briefcase },
   { href: "/applications", label: "Application", icon: ClipboardList },
+  { href: "/follow-ups", label: "Follow-ups", icon: ListTodo },
   { href: "/projects", label: "Projects", icon: FolderKanban },
 ];
 

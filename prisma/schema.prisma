@@ -91,6 +91,7 @@ model User {
   ownedProcesses       InterviewProcess[] @relation("ProcessOwner")
   bookedRounds         Round[]            @relation("RoundBookedBy")
   ownedApplications    Application[]      @relation("ApplicationOwner")
+  ownedFollowUps       Application[]      @relation("ApplicationFollowUpOwner")
   memberDailyBidPlans  MemberDailyBidPlan[]
 
   sentChatMessages     ChatMessage[] @relation("ChatSender")
@@ -347,15 +348,21 @@ model Application {
   resultInfo     Json?
   resumePdfUrl   String?
   coverPdfUrl    String?
+  followUpDueOn  DateTime?         @db.Date
+  followUpNote   String?
+  followUpOwnerId String?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
   profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   owner   User?   @relation("ApplicationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  followUpOwner User? @relation("ApplicationFollowUpOwner", fields: [followUpOwnerId], references: [id], onDelete: SetNull)
 
   @@index([profileId])
   @@index([ownerId])
   @@index([createdAt])
+  @@index([followUpDueOn, id])
+  @@index([followUpOwnerId])
 }
 
 enum ProjectPriority {
