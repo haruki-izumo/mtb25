@@ -5,7 +5,7 @@ import { IconRail } from "@/components/layout/icon-rail";
 import { ResponsiveSidebar } from "@/components/layout/responsive-sidebar";
 import { requireRenderSession } from "@/lib/auth-helpers";
 
-import { getMissedDailyBidPlans } from "@/lib/daily-bid-alerts";
+import { bidCountHref, getMissedDailyBidPlans } from "@/lib/daily-bid-alerts";
 
 type BidAlerts = Awaited<ReturnType<typeof getMissedDailyBidPlans>>;
 
@@ -30,7 +30,9 @@ async function BidTargetNotice({
   return (
     <details className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
       <summary className="cursor-pointer font-semibold">
-        {alerts.length === 1 ? "Daily bid target missed" : `${alerts.length} daily bid targets missed`}
+        {alerts.length === 1
+          ? `Daily bid target missed: ${alerts[0].actual} of ${alerts[0].target} applications`
+          : `${alerts.length} daily bid targets missed`}
       </summary>
       <ul className="mt-2 space-y-1">
         {alerts.map((plan) => (
@@ -39,7 +41,11 @@ async function BidTargetNotice({
               {plan.profileLabel}
             </Link>
             {" · "}{userId === plan.memberId ? "You" : plan.memberName}{": "}
-            {plan.actual} of {plan.target} applications recorded on {plan.date} ({plan.timeZone}).
+            {plan.actual} of {plan.target} applications counted for {plan.date} ({plan.timeZone}).
+            {" "}<Link href={bidCountHref(plan)} prefetch={false} className="font-medium underline"
+              aria-label={`View counted applications for ${plan.profileLabel}, ${userId === plan.memberId ? "you" : plan.memberName}, ${plan.date}`}>
+              View counted applications
+            </Link>
           </li>
         ))}
       </ul>
