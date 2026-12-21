@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
+import { EMPTY_JOB_METADATA } from "@/lib/job-posting-discovery";
 import { normalizeJobPostingUrl, parseJobPostingForm } from "@/lib/job-posting-rules";
 
 type FormState = { error?: string; notice?: string; submission?: number };
@@ -23,8 +24,14 @@ export async function saveJobPosting(id: string | null, previous: FormState, for
   try {
     if (id !== null) {
       if (!validId(id)) return { error: "This saved posting is no longer available." };
-      const updated = await prisma.savedJobPosting.updateMany({ where: { ownerId: user.id, id }, data: result.data });
-      if (!updated.count) return { error: "This saved posting is no longer available." };
+      const updated = await prisma.savedJobPosting.updateMany({
+        where: { ownerId: user.id, id, sourceUrl: result.data.sourceUrl }, data: result.data,
+      });
+      const replaced = updated.count ? updated : await prisma.savedJobPosting.updateMany({
+        where: { ownerId: user.id, id, sourceUrl: { not: result.data.sourceUrl } },
+        data: { ...result.data, ...EMPTY_JOB_METADATA },
+      });
+      if (!replaced.count) return { error: "This saved posting is no longer available." };
     } else {
       await prisma.savedJobPosting.create({ data: { ...result.data, ownerId: user.id } });
     }
@@ -40,7 +47,8 @@ async function importedPostingSnapshot(id: string) {
   if (!validId(id)) return null;
   const posting = await prisma.importedJobPosting.findUnique({
     where: { id },
-    select: { title: true, company: true, location: true, sourceUrl: true, description: true, regions: true },
+    select: { title: true, company: true, location: true, sourceUrl: true, description: true, regions: true,
+      jobTypes: true, salaryMin: true, salaryMax: true, salaryAmount: true, salaryCurrency: true, salaryPeriod: true },
   });
   const sourceUrl = posting && normalizeJobPostingUrl(posting.sourceUrl);
   return posting && sourceUrl ? { ...posting, sourceUrl } : null;

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { after } from "next/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { FirstJobFeedRefresh } from "@/components/job-postings/first-feed-refresh";
+import { JobDiscoveryForm } from "@/components/job-postings/job-discovery-form";
 import { JobAppliedControl, JobPostingForm, RemoveSavedPosting, SaveImportedPosting } from "@/components/job-postings/job-posting-form";
+import { formatJobSalary, jobDiscoveryConditions, jobDiscoveryParams, readJobDiscovery } from "@/lib/job-posting-discovery";
 import { requireRenderSession } from "@/lib/auth-helpers";
 import {
   JOB_POSTING_FEED_SOURCE, JOB_POSTING_MARKETS, JOB_POSTING_PAGE_SIZE,
@@ -25,11 +27,15 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
   const view = parseJobPostingView(query.view);
   const region = parseJobPostingMarket(query.region);
   const requestedPage = parseJobPostingPage(query.page);
+  const discovery = readJobDiscovery(query, view);
+  const filterParams = jobDiscoveryParams(discovery);
+  const now = new Date();
+  const conditions = jobDiscoveryConditions(discovery, now);
   const regionWhere = region ? { regions: { has: region } } : {};
   const filterValues = [{ id: undefined, label: "All regions" }, ...JOB_POSTING_MARKETS];
-  const { freshSince, refreshBefore } = jobPostingFeedTimes();
-  const savedWhere = { ownerId: user.id, ...regionWhere };
-  const importedWhere = { source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { gte: freshSince }, ...regionWhere };
+  const { freshSince, refreshBefore } = jobPostingFeedTimes(now);
+  const savedWhere = { ownerId: user.id, ...regionWhere, ...conditions.saved };
+  const importedWhere = { source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { gte: freshSince }, ...regionWhere, ...conditions.imported };
   const [total, feed] = await Promise.all([
     view === "saved" ? prisma.savedJobPosting.count({ where: savedWhere })
       : prisma.importedJobPosting.count({ where: importedWhere }),
@@ -39,11 +45,11 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
   const paging = { skip, take: JOB_POSTING_PAGE_SIZE };
   const visible = total === 0 ? [] : view === "saved"
     ? await prisma.savedJobPosting.findMany({
-      where: savedWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...paging,
+      where: savedWhere, orderBy: conditions.savedOrder, ...paging,
     })
     : await prisma.importedJobPosting.findMany({
       where: importedWhere,
-      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }], ...paging,
+      orderBy: conditions.importedOrder, ...paging,
     });
   if (view === "feed" && (!feed || feed.lastAttemptAt <= refreshBefore)) {
     after(async () => {
@@ -71,8 +77,8 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
           <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Applied status is private and does not submit or count an application.</p>
         </header>
         <nav className="flex flex-wrap gap-2" aria-label="Job posting views">
-          <Link className={cn(filter, view === "feed" ? active : inactive)} aria-current={view === "feed" ? "page" : undefined} href={jobPostingsHref("feed", region)} prefetch={false}>Job feed</Link>
-          <Link className={cn(filter, view === "saved" ? active : inactive)} aria-current={view === "saved" ? "page" : undefined} href={jobPostingsHref("saved", region)} prefetch={false}>My saved jobs</Link>
+          <Link className={cn(filter, view === "feed" ? active : inactive)} aria-current={view === "feed" ? "page" : undefined} href={jobPostingsHref("feed", region, 1, jobDiscoveryParams({ ...discovery, applied: undefined }))} prefetch={false}>Job feed</Link>
+          <Link className={cn(filter, view === "saved" ? active : inactive)} aria-current={view === "saved" ? "page" : undefined} href={jobPostingsHref("saved", region, 1, filterParams)} prefetch={false}>My saved jobs</Link>
         </nav>
         {view === "saved" ? (
           <details className={panel}>
@@ -90,13 +96,14 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
         {view === "feed" && !feed?.lastSuccessAt && <FirstJobFeedRefresh />}
         <nav className="flex flex-wrap gap-2" aria-label="Filter job postings by region">
           {filterValues.map(({ id, label }) =>
-            <Link key={id ?? "all"} href={jobPostingsHref(view, id)} aria-current={region === id ? "page" : undefined}
+            <Link key={id ?? "all"} href={jobPostingsHref(view, id, 1, filterParams)} aria-current={region === id ? "page" : undefined}
               className={cn(filter, region === id ? active : inactive)} prefetch={false}>{label}</Link>
           )}
         </nav>
+        <JobDiscoveryForm key={JSON.stringify([view, region, filterParams])} view={view} region={region} discovery={discovery} />
         <section className="space-y-3" aria-labelledby="job-posting-results">
           <h2 id="job-posting-results" className="text-lg font-semibold text-slate-950">{view === "saved" ? "My saved jobs" : "Recent job listings"}</h2>
-          <JobPostingPagination view={view} region={region} page={page} totalPages={totalPages} />
+          <JobPostingPagination view={view} region={region} page={page} totalPages={totalPages} filters={filterParams} />
           {visible.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
             {view === "saved" ? "No saved jobs in this view." : "No recently imported jobs match this view."}
           </p>}
@@ -104,12 +111,20 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
             const sourceUrl = normalizeJobPostingUrl(posting.sourceUrl);
             const copy = "markedAppliedAt" in posting ? posting : copyByUrl.get(sourceUrl ?? "");
             const applied = !!copy?.markedAppliedAt;
+            const date = "publishedAt" in posting ? posting.publishedAt : posting.createdAt;
             return (
               <article key={posting.id} className={cn(panel, "min-w-0 space-y-3 [overflow-wrap:anywhere]")}>
                 <div>
                   <h3 className="text-base font-semibold text-slate-950">{posting.title}</h3>
                   <p className="text-sm text-slate-700">{posting.company}{posting.location ? " · " + posting.location : ""}</p>
                 </div>
+                <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-700">
+                  <span>{formatJobSalary(posting)}</span>
+                  {posting.jobTypes.length > 0 && <span>{posting.jobTypes.join(", ")}</span>}
+                  {date && <span>{view === "saved" ? "Saved" : "Posted"}{" "}
+                    <time dateTime={date.toISOString()}>{date.toISOString().slice(0, 10)} UTC</time>
+                  </span>}
+                </p>
                 <ul className="flex flex-wrap gap-2" aria-label="Regions">
                   {JOB_POSTING_MARKETS.filter(({ id }) => posting.regions.includes(id)).map(({ id, label }) =>
                     <li key={id} className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-950">{label}</li>
@@ -134,25 +149,26 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
             );
           })}
         </section>
-        {totalPages > 1 && <JobPostingPagination view={view} region={region} page={page} totalPages={totalPages} bottom />}
+        {totalPages > 1 && <JobPostingPagination view={view} region={region} page={page} totalPages={totalPages} filters={filterParams} bottom />}
       </div>
     </AppShell>
   );
 }
 
-function JobPostingPagination({ view, region, page, totalPages, bottom = false }: {
-  view: JobPostingView; region?: JobPostingMarket; page: number; totalPages: number; bottom?: boolean;
+function JobPostingPagination({ view, region, page, totalPages, filters, bottom = false }: {
+  view: JobPostingView; region?: JobPostingMarket; page: number; totalPages: number; filters: Record<string, string>; bottom?: boolean;
 }) {
   if (!totalPages) return <p className="text-sm text-slate-700">0 pages</p>;
 
   return (
     <nav aria-label={bottom ? "Job posting pages, bottom" : "Job posting pages"} className="flex flex-wrap items-center gap-2 text-sm">
-      {page > 1 && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page - 1)} prefetch={false}>Previous</Link>}
+      {page > 1 && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page - 1, filters)} prefetch={false}>Previous</Link>}
       <span className="text-slate-700">Page {page} of {totalPages}</span>
-      {page < totalPages && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page + 1)} prefetch={false}>Next</Link>}
+      {page < totalPages && <Link className={cn(filter, inactive)} href={jobPostingsHref(view, region, page + 1, filters)} prefetch={false}>Next</Link>}
       <form key={`${view}:${region ?? ""}:${page}`} action="/job-postings" method="get" className="flex flex-wrap items-center gap-2">
         {view === "saved" && <input type="hidden" name="view" value="saved" />}
         {region && <input type="hidden" name="region" value={region} />}
+        {Object.entries(filters).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <label className="flex items-center gap-2 text-slate-700">
           Go to page
           <input type="number" name="page" min={1} max={totalPages} step={1} defaultValue={page} required

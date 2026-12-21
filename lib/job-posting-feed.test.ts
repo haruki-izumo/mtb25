@@ -24,7 +24,7 @@ describe("Jobicy import", () => {
         { ...row(6, "Anywhere"), url: "https://jobicy.com.evil.example/jobs/6" },
       ] });
     });
-    const data = await fetchJobPostingFeed(request);
+    const data = await fetchJobPostingFeed(request, async () => {});
     expect(request).toHaveBeenCalledTimes(3);
     expect(data.map((job) => job.sourceId).sort()).toEqual(["1", "2", "3", "4"]);
     expect(data.find((job) => job.sourceId === "4")).toMatchObject({
@@ -35,6 +35,6 @@ describe("Jobicy import", () => {
 
   it("does not turn a failed source refresh into an apparently empty successful refresh", async () => {
     const request = vi.fn<typeof fetch>(async () => Response.json({}, { status: 429 }));
-    await expect(fetchJobPostingFeed(request)).rejects.toThrow("HTTP 429");
+    await expect(fetchJobPostingFeed(request, async () => {})).rejects.toThrow("HTTP 429");
   });
 });

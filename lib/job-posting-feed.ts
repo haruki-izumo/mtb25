@@ -1,6 +1,8 @@
+import { jobMetadata } from "./job-posting-discovery";
+
 export type JobFeedRegion = "US" | "EU" | "PH";
 
-export type FeedJobPosting = {
+export type FeedJobPosting = ReturnType<typeof jobMetadata> & {
   source: string;
   sourceId: string;
   title: string;
@@ -68,6 +70,7 @@ function parseFeed(payload: unknown, region: JobFeedRegion): FeedJobPosting[] {
     const dateString = typeof raw.pubDate === "string" ? raw.pubDate : "";
     const date = new Date(dateString.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, "$1T$2Z"));
     return [{
+      ...jobMetadata(raw),
       source: "Jobicy", sourceId: String(raw.id), title, company, sourceUrl: url.href,
       location, description: plainText(raw.jobExcerpt, 2000),
       regions: [region], publishedAt: Number.isFinite(date.getTime()) ? date : null,
@@ -75,8 +78,19 @@ function parseFeed(payload: unknown, region: JobFeedRegion): FeedJobPosting[] {
   });
 }
 
-export async function fetchJobPostingFeed(request: typeof fetch = fetch): Promise<FeedJobPosting[]> {
-  const batches = await Promise.all(MARKETS.map(async ([region, geo]) => {
+export async function fetchJobPostingFeed(
+  request: typeof fetch = fetch,
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<FeedJobPosting[]> {
+  const batches: FeedJobPosting[][] = [];
+  let previousStartedAt: number | undefined;
+  for (const [region, geo] of MARKETS) {
+    // Jobicy caps requests across regions at one per second per public IP.
+    if (previousStartedAt !== undefined) {
+      const ms = 1_150 - (Date.now() - previousStartedAt);
+      if (ms > 0) await pause(ms);
+    }
+    previousStartedAt = Date.now();
     const url = new URL(ENDPOINT);
     url.searchParams.set("count", String(ROWS_PER_MARKET));
     url.searchParams.set("geo", geo);
@@ -89,8 +103,8 @@ export async function fetchJobPostingFeed(request: typeof fetch = fetch): Promis
     if (declaredLength > 4_000_000) throw new Error("Jobicy feed exceeded size limit");
     const body = await response.text();
     if (body.length > 4_000_000) throw new Error("Jobicy feed exceeded size limit");
-    return parseFeed(JSON.parse(body) as unknown, region);
-  }));
+    batches.push(parseFeed(JSON.parse(body) as unknown, region));
+  }
   const unique = new Map<string, FeedJobPosting>();
   for (const row of batches.flat()) {
     const existing = unique.get(row.sourceId);

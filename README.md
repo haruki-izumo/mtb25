@@ -234,6 +234,14 @@ listing to track it privately. Marking a feed listing also saves a copy;
 **Undo applied** clears the status without removing the saved copy. Neither
 action submits an application or affects bid totals.
 
+Search by keyword across the job title, company, location, and listing text.
+Filter by region, job type, date, and whether pay is listed; My saved jobs also
+filters by your Applied mark. Date order uses publication date for the feed and
+saved date for private copies. Salary sorting requires a currency and pay period
+and compares disclosed amounts only, using the lower bound (or sole listed
+amount). No currencies or pay periods are converted. New saved copies keep the
+source's pay and type details; older/manual copies may not have them.
+
 A signed-in visit can refresh stale feed data in the background. The database
 allows at most one sync attempt per hour across app instances. Old feed entries
 age out after seven days without being seen; absence does not prove a listing
