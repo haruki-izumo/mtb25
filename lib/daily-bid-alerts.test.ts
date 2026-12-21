@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { getMissedDailyBidPlans } from "./daily-bid-alerts";
+import { bidCountHref, getCountedDailyBidApplications, getMissedDailyBidPlans } from "./daily-bid-alerts";
 import { bidPlanCalendar, bidPlanTimeZone, dailyBidTargetSchema } from "./daily-bid-plan";
 
 import { getMemberBidPlanSettings } from "./member-bid-plan-settings";
@@ -71,6 +71,9 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
       { profileId: met, submitted: false, appliedAt: dayStart },
       { profileId: missed, submitted: true, appliedAt: dayStart, ownerId: coworker },
       { profileId: missed, submitted: true, appliedAt: dayStart, ownerId: null },
+      // Creation is inside the day, but the explicit application time wins.
+      { profileId: missed, submitted: false, appliedAt: todayStart, createdAt: dayStart },
+      { profileId: missed, submitted: false, createdAt: todayStart },
     ].map((row, i) => ({ ownerId: manager, ...row, company: "Synthetic " + i, jobTitle: "Synthetic role" })) });
   });
 
@@ -104,12 +107,37 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("private missed bid alerts 
     expect(await getMissedDailyBidPlans(manager, "INTERVIEWER", now)).toEqual([]);
   });
 
+  it("reconciles an alert with exactly the eligible rows, including DST and creation fallback", async () => {
+    const [alert] = await getMissedDailyBidPlans(manager, "MEMBER", now);
+    const link = new URL(bidCountHref(alert), "https://example.invalid");
+    expect(link.pathname).toBe("/applications/bid-count");
+    const result = await getCountedDailyBidApplications({
+      userId: manager, role: "MEMBER", profileId: link.searchParams.get("profileId")!,
+      memberId: link.searchParams.get("memberId")!, date: link.searchParams.get("date")!, now, page: 1,
+    });
+    expect(result).toMatchObject({ total: alert.actual, target: alert.target, timeZone: alert.timeZone });
+    expect(result?.rows.map((row) => row.company).sort()).toEqual(["Synthetic 1", "Synthetic 2", "Synthetic 3", "Synthetic 4"]);
+  });
+
+  it("enforces alert visibility on direct links and handles zero counts", async () => {
+    const query = { profileId: missed, memberId: manager, date: "2026-11-01", page: 1, now };
+    expect(await getCountedDailyBidApplications({ ...query, userId: coworker, role: "MEMBER" })).toBeNull();
+    expect(await getCountedDailyBidApplications({ ...query, userId: manager, role: "INTERVIEWER" })).toBeNull();
+    expect(await getCountedDailyBidApplications({ ...query, userId: manager, role: "MEMBER", profileId: outside })).toBeNull();
+    expect(await getCountedDailyBidApplications({ ...query, userId: manager, role: "MEMBER", date: "2026-11-02" })).toBeNull();
+    expect(await getCountedDailyBidApplications({ ...query, userId: manager, role: "MEMBER", date: "2026-11-31" })).toBeNull();
+    expect(await getCountedDailyBidApplications({ ...query, userId: "admin", role: "ADMIN" })).toMatchObject({ total: 4 });
+    expect(await getCountedDailyBidApplications({
+      ...query, profileId: outside, memberId: other, userId: "admin", role: "ADMIN",
+    })).toMatchObject({ total: 0, target: 1, rows: [] });
+  });
+
   it("loads independent settings and preserves scheduled revisions without duplicating a member", async () => {
     const settings = await getMemberBidPlanSettings(missed, "America/New_York", [
       { id: manager, name: "Manager" }, { id: coworker, name: "Coworker" },
     ], new Date(dayStart.getTime() + 1));
     expect(settings.members).toEqual([
-      { memberId: manager, name: "Manager", currentTarget: 4, scheduled: { target: 0, date: "2026-11-02" } },
+      { memberId: manager, name: "Manager", currentTarget: 5, scheduled: { target: 0, date: "2026-11-02" } },
       { memberId: coworker, name: "Coworker", currentTarget: 3, scheduled: null },
     ]);
   });

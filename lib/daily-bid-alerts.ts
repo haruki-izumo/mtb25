@@ -1,9 +1,22 @@
-import type { Role } from "@prisma/client";
+import type { Prisma, Role } from "@prisma/client";
 import { profileAccessWhere } from "@/lib/access";
-import { bidPlanCalendar, bidPlanTimeZone } from "@/lib/daily-bid-plan";
+import { bidDayBounds, bidPlanCalendar, bidPlanTimeZone } from "@/lib/daily-bid-plan";
 import { prisma } from "@/lib/prisma";
 
 const pairKey = (profileId: string, memberId: string | null) => JSON.stringify([profileId, memberId]);
+
+// Shared by the banner count and the counted-applications page.
+export function countedApplicationDateWhere(day: { gte: Date; lt: Date }): Prisma.ApplicationWhereInput {
+  return { OR: [{ appliedAt: day }, { appliedAt: null, createdAt: day }] };
+}
+
+export function bidCountHref({
+  profileId, memberId, date, page = 1,
+}: { profileId: string; memberId: string; date: string; page?: number }) {
+  const params = new URLSearchParams({ profileId, memberId, date });
+  if (page > 1) params.set("page", String(page));
+  return `/applications/bid-count?${params}`;
+}
 
 export async function getMissedDailyBidPlans(userId: string, role: Role, now: Date) {
   // Unlike manual announcements, these alerts are never stored in the shared feed.
@@ -49,11 +62,7 @@ export async function getMissedDailyBidPlans(userId: string, role: Role, now: Da
       where: {
         profileId: { in: [...new Set(eligible.map((p) => p.profileId))] },
         ownerId: { in: [...new Set(eligible.map((p) => p.memberId))] },
-        // Match the Applications list's date: appliedAt, or createdAt if unset.
-        OR: [
-          { appliedAt: day },
-          { appliedAt: null, createdAt: day },
-        ],
+        ...countedApplicationDateWhere(day),
       },
       _count: { _all: true },
     });
@@ -70,4 +79,49 @@ export async function getMissedDailyBidPlans(userId: string, role: Role, now: Da
   }));
 
   return results.flat().sort((a, b) => a.profileLabel.localeCompare(b.profileLabel) || a.memberName.localeCompare(b.memberName));
+}
+
+const BID_COUNT_PAGE_SIZE = 50;
+const isValidDate = (date: string) => {
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date) || date < "1900-01-01" || date > "2199-12-31") return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+};
+
+export async function getCountedDailyBidApplications({
+  userId, role, profileId, memberId, date, page, now,
+}: { userId: string; role: Role; profileId: string; memberId: string; date: string; page: number; now: Date }) {
+  if (role !== "ADMIN" && (role !== "MEMBER" || memberId !== userId)) return null;
+  if (!profileId || !memberId || profileId.length > 128 || memberId.length > 128 || !isValidDate(date)) return null;
+
+  // Read eligibility, count and page from a single snapshot.
+  return prisma.$transaction(async (db) => {
+    const profile = await db.profile.findFirst({
+      where: { id: profileId, assignedMembers: { some: { id: memberId, role: { in: ["ADMIN", "MEMBER"] } } } },
+      select: { code: true, displayName: true, timezone: true },
+    });
+    if (!profile) return null;
+    const timeZone = bidPlanTimeZone(profile.timezone);
+    const day = bidDayBounds(date, timeZone);
+    if (day.lt > now || day.gte >= day.lt) return null;
+
+    const plan = await db.memberDailyBidPlan.findFirst({
+      where: { profileId, memberId, effectiveFrom: { lte: day.gte } },
+      orderBy: { effectiveFrom: "desc" },
+      select: { target: true, member: { select: { name: true } } },
+    });
+    if (!plan || plan.target <= 0) return null;
+
+    const where = { profileId, ownerId: memberId, ...countedApplicationDateWhere(day) };
+    const total = await db.application.count({ where });
+    const pageCount = Math.max(1, Math.ceil(total / BID_COUNT_PAGE_SIZE));
+    const selectedPage = Math.min(pageCount, Number.isSafeInteger(page) && page > 0 ? page : 1);
+    const firstRow = (selectedPage - 1) * BID_COUNT_PAGE_SIZE;
+    const rows = total ? await db.application.findMany({
+      where, skip: firstRow, take: BID_COUNT_PAGE_SIZE,
+      orderBy: [{ appliedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, company: true, jobTitle: true, status: true, appliedAt: true, createdAt: true },
+    }) : [];
+    return { profile, timeZone, target: plan.target, memberName: plan.member.name, total, pageCount, page: selectedPage, firstRow, rows };
+  }, { isolationLevel: "RepeatableRead" });
 }
