@@ -2,6 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { FirstJobFeedRefresh } from "@/components/job-postings/first-feed-refresh";
+import { JobPostingCard } from "@/components/job-postings/job-posting-card";
 import { JobDiscoveryForm } from "@/components/job-postings/job-discovery-form";
 import { JobAppliedControl, JobPostingForm, RemoveSavedPosting, SaveImportedPosting } from "@/components/job-postings/job-posting-form";
 import { formatJobSalary, jobDiscoveryConditions, jobDiscoveryParams, readJobDiscovery } from "@/lib/job-posting-discovery";
@@ -42,14 +43,19 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
     view === "feed" ? prisma.jobPostingFeedSync.findUnique({ where: { source: JOB_POSTING_FEED_SOURCE } }) : null,
   ]);
   const { page, totalPages, skip } = getJobPostingPagination(total, requestedPage);
+  const cardFields = {
+    id: true, sourceUrl: true, title: true, company: true, location: true, description: true,
+    regions: true, jobTypes: true, salaryMin: true, salaryMax: true, salaryCurrency: true,
+    salaryPeriod: true, createdAt: true,
+  } as const;
   const paging = { skip, take: JOB_POSTING_PAGE_SIZE };
   const visible = total === 0 ? [] : view === "saved"
     ? await prisma.savedJobPosting.findMany({
-      where: savedWhere, orderBy: conditions.savedOrder, ...paging,
+      where: savedWhere, orderBy: conditions.savedOrder, select: { ...cardFields, markedAppliedAt: true }, ...paging,
     })
     : await prisma.importedJobPosting.findMany({
       where: importedWhere,
-      orderBy: conditions.importedOrder, ...paging,
+      orderBy: conditions.importedOrder, select: { ...cardFields, publishedAt: true }, ...paging,
     });
   if (view === "feed" && (!feed || feed.lastAttemptAt <= refreshBefore)) {
     after(async () => {
@@ -71,7 +77,7 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div className="mx-auto max-w-7xl space-y-5">
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold text-slate-950">Job Postings</h1>
           <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Applied status is private and does not submit or count an application.</p>
@@ -107,47 +113,35 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
           {visible.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
             {view === "saved" ? "No saved jobs in this view." : "No recently imported jobs match this view."}
           </p>}
-          {visible.map((posting) => {
-            const sourceUrl = normalizeJobPostingUrl(posting.sourceUrl);
-            const copy = "markedAppliedAt" in posting ? posting : copyByUrl.get(sourceUrl ?? "");
-            const applied = !!copy?.markedAppliedAt;
-            const date = "publishedAt" in posting ? posting.publishedAt : posting.createdAt;
-            return (
-              <article key={posting.id} className={cn(panel, "min-w-0 space-y-3 [overflow-wrap:anywhere]")}>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-950">{posting.title}</h3>
-                  <p className="text-sm text-slate-700">{posting.company}{posting.location ? " · " + posting.location : ""}</p>
-                </div>
-                <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-700">
-                  <span>{formatJobSalary(posting)}</span>
-                  {posting.jobTypes.length > 0 && <span>{posting.jobTypes.join(", ")}</span>}
-                  {date && <span>{view === "saved" ? "Saved" : "Posted"}{" "}
-                    <time dateTime={date.toISOString()}>{date.toISOString().slice(0, 10)} UTC</time>
-                  </span>}
-                </p>
-                <ul className="flex flex-wrap gap-2" aria-label="Regions">
-                  {JOB_POSTING_MARKETS.filter(({ id }) => posting.regions.includes(id)).map(({ id, label }) =>
-                    <li key={id} className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-950">{label}</li>
-                  )}
-                </ul>
-                {posting.description && <details>
-                  <summary className="w-fit cursor-pointer text-sm font-medium text-slate-800 underline">Job description</summary>
-                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{posting.description}</p>
-                </details>}
-                {sourceUrl && <a className="block w-fit text-sm font-medium text-blue-800 underline" href={sourceUrl}
-                  target="_blank" rel="noopener noreferrer">Open original posting ({new URL(sourceUrl).hostname})</a>}
-                <JobAppliedControl key={`${copy?.id ?? posting.id}:${applied}`}
-                  id={copy?.id ?? posting.id} saved={!!copy} applied={applied} />
-                {view === "saved" ? <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {visible.map((posting) => {
+              const sourceUrl = normalizeJobPostingUrl(posting.sourceUrl);
+              const copy = "markedAppliedAt" in posting ? posting : copyByUrl.get(sourceUrl ?? "");
+              const applied = !!copy?.markedAppliedAt;
+              const date = "publishedAt" in posting ? posting.publishedAt : posting.createdAt;
+              return <JobPostingCard key={posting.id} data={{
+                id: posting.id, type: view, title: posting.title, company: posting.company,
+                location: posting.location, summary: posting.description, sourceUrl,
+                regions: JOB_POSTING_MARKETS.filter(({ id }) => posting.regions.includes(id)).map(({ label }) => label),
+                types: posting.jobTypes, compensation: formatJobSalary(posting),
+                date: date?.toISOString() ?? null,
+              }}
+                actions={<>
+                  <JobAppliedControl key={`${copy?.id ?? posting.id}:${applied}`}
+                    id={copy?.id ?? posting.id} saved={!!copy} applied={applied} />
+                  {view === "feed" && (copy
+                    ? <span className="text-xs font-medium text-slate-600">Saved privately</span>
+                    : <SaveImportedPosting id={posting.id} />)}
+                </>}
+                savedActions={view === "saved" ? <>
                   <details className="text-sm">
                     <summary className="w-fit cursor-pointer font-medium text-blue-800 underline">Edit saved posting</summary>
                     <JobPostingForm posting={posting} />
                   </details>
                   <RemoveSavedPosting id={posting.id} />
-                </> : copy ? <p className="text-sm text-slate-600">Saved to My saved jobs</p> : <SaveImportedPosting id={posting.id} />}
-              </article>
-            );
-          })}
+                </> : undefined} />;
+            })}
+          </div>
         </section>
         {totalPages > 1 && <JobPostingPagination view={view} region={region} page={page} totalPages={totalPages} filters={filterParams} bottom />}
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchJobPostingFeed, matchesJobicyMarket } from "./job-posting-feed";
+import { fetchJobPostingFeed, matchesJobicyMarket, plainJobDescription } from "./job-posting-feed";
 
 function row(id: number, jobGeo: string) {
   return { id, jobGeo, url: `https://jobicy.com/jobs/${id}-test?utm_source=somewhere`, jobTitle: "Engineer",
@@ -31,6 +31,14 @@ describe("Jobicy import", () => {
       source: "Jobicy", regions: ["US", "EU", "PH"], company: "R & D", description: "Example role",
       publishedAt: new Date("2026-12-01T19:03:00Z"), sourceUrl: "https://jobicy.com/jobs/4-test",
     });
+  });
+
+  it("keeps supplied descriptions as plain text with readable headings, paragraphs, and lists", () => {
+    const html = '<h2>Responsibilities</h2><p>Build &amp; test&#32;systems.</p><ul><li>Own releases</li><li>Coach peers</li></ul><script>do not render</script>';
+    expect(plainJobDescription(html)).toBe("Responsibilities\n\nBuild & test systems.\n\n• Own releases\n• Coach peers");
+    expect(plainJobDescription(null)).toBeNull();
+    expect(plainJobDescription("<p>" + "x".repeat(41000) + "</p>"))
+      .toMatch(/Open the original listing for the rest/);
   });
 
   it("does not turn a failed source refresh into an apparently empty successful refresh", async () => {

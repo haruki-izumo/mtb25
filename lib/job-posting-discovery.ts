@@ -93,7 +93,7 @@ export function jobDiscoveryConditions(discovery: JobDiscovery, now: Date) {
   // Prisma's PostgreSQL contains filter uses LIKE patterns; escape literal user input.
   const AND = discovery.keyword.split(" ").filter(Boolean).slice(0, 8).map((token) => {
     const contains = { contains: token.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
-    return { OR: [{ title: contains }, { company: contains }, { location: contains }, { description: contains }] };
+    return { OR: [{ title: contains }, { company: contains }, { location: contains }, { description: contains }, { fullDescription: contains }] };
   });
   const comparable = isSalarySort(discovery.sort);
   const shared = {

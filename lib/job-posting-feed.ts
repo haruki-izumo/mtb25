@@ -12,6 +12,7 @@ export type FeedJobPosting = ReturnType<typeof jobMetadata> & {
   description: string;
   regions: JobFeedRegion[];
   publishedAt: Date | null;
+  fullDescription: string | null;
 };
 
 const MARKETS = [
@@ -33,6 +34,34 @@ function plainText(value: unknown, limit: number): string {
     .replace(/<[^>]*>/g, " ")
     .replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (entity, code: string) => entityText[code] ?? entity)
     .replace(/\s+/gu, " ").trim().slice(0, limit);
+}
+
+const FULL_DESCRIPTION_LIMIT = 40_000;
+
+export function plainJobDescription(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const text = value.slice(0, 180_000)
+    .replace(/<(script|style|template|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<li\b[^>]*>/gi, "\n• ")
+    .replace(/<\/(?:p|div|section|h[1-6]|ul|ol|blockquote)\s*>/gi, "\n\n")
+    .replace(/<br\s*\/?\s*>|<\/(?:tr)\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|#(?:x[0-9a-f]{1,6}|\d{1,7}));/gi, (entity, value: string) => {
+      const code = value.toLowerCase();
+      if (!code.startsWith("#")) return entityText[code] ?? entity;
+      const point = code.startsWith("#x") ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+      return point >= 32 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
+        ? String.fromCodePoint(point) : entity;
+    })
+    .split("\n").map((line) => line.replace(/[^\S\n]+/g, " ").trim()).join("\n")
+    .replace(/\n{3,}/g, "\n\n").trim();
+
+  if (!text) return null;
+  if (text.length > FULL_DESCRIPTION_LIMIT || value.length > 180_000) {
+    return text.slice(0, FULL_DESCRIPTION_LIMIT).trimEnd() + "\n\n[Open the original listing for the rest.]";
+  }
+  return text;
 }
 
 function normalizedLocations(location: string): string[] {
@@ -71,6 +100,7 @@ function parseFeed(payload: unknown, region: JobFeedRegion): FeedJobPosting[] {
     const date = new Date(dateString.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, "$1T$2Z"));
     return [{
       ...jobMetadata(raw),
+      fullDescription: plainJobDescription(raw.jobDescription),
       source: "Jobicy", sourceId: String(raw.id), title, company, sourceUrl: url.href,
       location, description: plainText(raw.jobExcerpt, 2000),
       regions: [region], publishedAt: Number.isFinite(date.getTime()) ? date : null,

@@ -642,6 +642,7 @@ model SavedJobPosting {
   location    String             @default("")
   sourceUrl   String
   description String             @default("")
+  fullDescription String?
   regions     JobPostingRegion[]
   markedAppliedAt DateTime?
   createdAt   DateTime           @default(now())
@@ -666,6 +667,7 @@ model ImportedJobPosting {
   location    String             @default("")
   sourceUrl   String
   description String             @default("")
+  fullDescription String?
   regions     JobPostingRegion[]
   publishedAt DateTime?
   lastSeenAt  DateTime

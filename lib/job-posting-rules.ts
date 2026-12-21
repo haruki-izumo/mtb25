@@ -29,6 +29,10 @@ export function parseJobPostingView(value: unknown): JobPostingView {
   return value === "saved" ? "saved" : "feed";
 }
 
+export function parseJobPostingId(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9]{1,64}$/.test(value) ? value : null;
+}
+
 export function parseJobPostingPage(value: unknown): number {
   const page = typeof value === "string" && /^[1-9]\d{0,15}$/.test(value) ? Number(value) : 1;
   return Number.isSafeInteger(page) ? page : 1;

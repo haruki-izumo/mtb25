@@ -242,6 +242,11 @@ and compares disclosed amounts only, using the lower bound (or sole listed
 amount). No currencies or pay periods are converted. New saved copies keep the
 source's pay and type details; older/manual copies may not have them.
 
+Open a job card for its description and original posting link. The dialog
+loads the full plain-text description on demand when Jobicy provides it,
+otherwise it shows the available summary. Saved jobs retain their private
+snapshot; existing copies may contain only a summary.
+
 A signed-in visit can refresh stale feed data in the background. The database
 allows at most one sync attempt per hour across app instances. Old feed entries
 age out after seven days without being seen; absence does not prove a listing
