@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 type Iso = { startAt: string; endAt: string };
 
-/** A column in the grid: a calendar day in the viewer's timezone. */
+/** A column in the grid: a calendar day in the availability timezone. */
 type DayColumn = { dateKey: string; weekday: number };
 
 type Grid = { open: Iso[]; blocked: Iso[]; booked: BookedMeeting[] };
@@ -122,9 +122,9 @@ export function AvailabilityView({
     timezone: string;
     rules: RuleRow[];
   } | null;
-  /** The signed-in user's timezone — the grid is drawn in this zone. */
+  /** The signed-in user's timezone, used for the secondary weekly-rule label. */
   viewerTimeZone: string;
-  /** Viewer-local Sunday of the shown week (YYYY-MM-DD). */
+  /** Availability-local Sunday of the shown week (YYYY-MM-DD). */
   weekStartKey: string | null;
   days: DayColumn[];
   grid: Grid;
@@ -172,7 +172,7 @@ export function AvailabilityView({
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<MeetingHover | null>(null);
 
-  const tz = viewerTimeZone;
+  const tz = subjectTimezone;
   const weekKey = weekStartKey ?? days[0]?.dateKey ?? null;
   const now = new Date();
   const localNow = clockInZone(now, tz);
@@ -189,7 +189,7 @@ export function AvailabilityView({
     router.push(`/availability?${params.toString()}`);
   }
 
-  // Each cell is one hour of wall-clock time in the viewer's timezone.
+  // Each cell is one hour of wall-clock time in the availability timezone.
   const { cellMap, segmentsByCell, hours } = useMemo(() => {
     const toMs = (list: Iso[]) =>
       list.map((iv) => ({
@@ -266,7 +266,7 @@ export function AvailabilityView({
       ? hover
       : null;
 
-  /** Open intervals clipped to one viewer-local day (for the booking dialog). */
+  /** Open intervals clipped to one calendar-local day (for the booking dialog). */
   function openIntervalsForDay(dateKey: string): Iso[] {
     const dayStart = localMinutesToUtc(dateKey, 0, tz).getTime();
     const dayEnd = localDayEndUtc(dateKey, tz).getTime();
@@ -281,7 +281,7 @@ export function AvailabilityView({
 
   const showSubjectZone =
     !!(isInterviewerMode ? interviewer : profile) &&
-    formatTimezoneLabel(subjectTimezone) !== formatTimezoneLabel(tz);
+    formatTimezoneLabel(subjectTimezone) !== formatTimezoneLabel(viewerTimeZone);
   const subjectZoneName = isInterviewerMode
     ? "interviewer"
     : profile
@@ -294,9 +294,9 @@ export function AvailabilityView({
     const start = localMinutesToUtc(dateKey, rule.startMinute, subjectTimezone);
     const end = localMinutesToUtc(dateKey, rule.endMinute, subjectTimezone);
     const fmt = (d: Date, withDay: boolean) =>
-      timeInZone(d, tz, { ...(withDay ? { weekday: "short" } : {}), hour: "numeric", minute: "2-digit" }).toLowerCase();
+      timeInZone(d, viewerTimeZone, { ...(withDay ? { weekday: "short" } : {}), hour: "numeric", minute: "2-digit" }).toLowerCase();
     const sameDay =
-      clockInZone(start, tz).slice(0, 10) === clockInZone(end, tz).slice(0, 10);
+      clockInZone(start, viewerTimeZone).slice(0, 10) === clockInZone(end, viewerTimeZone).slice(0, 10);
     return `${fmt(start, true).replace(/^\w/, (c) => c.toUpperCase())} – ${fmt(end, !sameDay).replace(/^\w/, (c) => c.toUpperCase())}`;
   }
 
@@ -346,8 +346,7 @@ export function AvailabilityView({
       return;
     }
 
-    // The drag is in the viewer's time; overrides are stored in the subject's
-    // local time, so convert (a range may span two of the subject's days).
+    // The grid and saved overrides both follow the availability timezone.
     const segments = utcRangeToLocalSegments(
       localMinutesToUtc(dateKey, startHour * 60, tz),
       localMinutesToUtc(dateKey, endHour * 60, tz),
@@ -390,14 +389,14 @@ export function AvailabilityView({
             {isInterviewerMode ? "My availability" : "Availability"}
           </h1>
           <p className="text-sm text-slate-500">
-            Your time: {formatTimezoneLabel(tz)}
+            Calendar time: {formatTimezoneLabel(tz)}
             {isInterviewerMode && interviewer
               ? ` · ${interviewer.name}`
               : null}
           </p>
           {showSubjectZone ? (
             <p className="text-xs text-slate-400">
-              {subjectZoneName} is in {formatTimezoneLabel(subjectTimezone)}
+              Your account time: {formatTimezoneLabel(viewerTimeZone)}
             </p>
           ) : null}
         </div>
