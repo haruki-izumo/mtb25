@@ -45,22 +45,22 @@ type OverrideIn = {
   type: "BLOCK" | "OPEN";
 };
 
-/** Resolve the `week` URL param to the viewer-local Sunday (YYYY-MM-DD). */
-function resolveWeekStartKey(week: string | undefined, viewerTimeZone: string) {
+/** Resolve the `week` URL param to the calendar-local Sunday (YYYY-MM-DD). */
+function resolveWeekStartKey(week: string | undefined, calendarTimeZone: string) {
   if (week && /^\d{4}-\d{2}-\d{2}$/.test(week)) return weekStartKeyOf(week);
   const anchor = week ? new Date(week) : new Date();
   const safe = Number.isNaN(anchor.getTime()) ? new Date() : anchor;
-  return weekStartKeyOf(zonedDateKey(safe, viewerTimeZone));
+  return weekStartKeyOf(zonedDateKey(safe, calendarTimeZone));
 }
 
 /**
- * Build the viewer's Sun-Sat week. Rules/overrides live in the subject's
+ * Build the displayed Sun–Sat week. Rules/overrides live in the subject's
  * (profile's) local time, so we expand extra subject-days on each side to
  * cover any timezone offset, then hand UTC intervals to the client.
  */
 function buildWeekGrid(params: {
   weekStartKey: string;
-  viewerTimeZone: string;
+  calendarTimeZone: string;
   timeZone: string;
   rules: RuleIn[];
   overrides: OverrideIn[];
@@ -74,9 +74,9 @@ function buildWeekGrid(params: {
   const rangeStart = localMinutesToUtc(
     params.weekStartKey,
     0,
-    params.viewerTimeZone,
+    params.calendarTimeZone,
   );
-  const rangeEnd = localDayEndUtc(days[6].dateKey, params.viewerTimeZone);
+  const rangeEnd = localDayEndUtc(days[6].dateKey, params.calendarTimeZone);
 
   const open: Iso[] = [];
   const blocked: Iso[] = [];
@@ -236,7 +236,7 @@ export async function getInterviewerAvailabilityData(params: {
 
   const { days, grid } = buildWeekGrid({
     weekStartKey,
-    viewerTimeZone,
+    calendarTimeZone: viewerTimeZone,
     timeZone: user.timezone,
     rules,
     overrides,
@@ -344,7 +344,8 @@ export async function getAvailabilityPageData(params: {
     };
   }
 
-  const weekStartKey = resolveWeekStartKey(params.weekStart, viewerTimeZone);
+  // Keep the submitted profile-local day and hour visible regardless of who opens the page.
+  const weekStartKey = resolveWeekStartKey(params.weekStart, profile.timezone);
 
   const busy: ScheduledBusy[] = profile.processes.flatMap((p) =>
     p.rounds.map((r) => ({
@@ -378,7 +379,7 @@ export async function getAvailabilityPageData(params: {
 
   const { days, grid } = buildWeekGrid({
     weekStartKey,
-    viewerTimeZone,
+    calendarTimeZone: profile.timezone,
     timeZone: profile.timezone,
     rules,
     overrides,
