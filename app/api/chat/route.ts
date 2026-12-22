@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { desktopPublicKey, sendChatDesktopPush } from "@/lib/chat-desktop";
 import { auth } from "@/lib/auth";
+import { forwardChatMessage, forwardMessageSchema } from "@/lib/chat-forward";
 import {
   canUseMemberChat, changeChatMessage, changeMessageSchema, chatIdSchema, chatSearchSchema,
   getChatHistory, getChatInbox, searchChat, sendChatMessage, sendMessageSchema,
@@ -102,6 +103,12 @@ export async function POST(request: Request) {
   if (account.response) return account.response;
   const input = await readJson(request);
   try {
+    const forwarded = forwardMessageSchema.safeParse(input);
+    if (forwarded.success) {
+      const message = await forwardChatMessage(account.user.id, forwarded.data);
+      if (message && desktopPublicKey()) after(() => sendChatDesktopPush(message.id));
+      return message ? json({ message }, 201) : json({ error: "The message changed or one of these chats is no longer available. Refresh before trying again." }, 404);
+    }
     const grouped = groupPostSchema.safeParse(input);
     if (grouped.success) {
       if ("action" in grouped.data) {

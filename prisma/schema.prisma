@@ -551,6 +551,7 @@ model ChatMessage {
   recipientId String?
   groupId     String?
   body        String   @db.VarChar(4000)
+  forwarded   Boolean  @default(false)
   createdAt   DateTime @default(now())
 
   readAt      DateTime?

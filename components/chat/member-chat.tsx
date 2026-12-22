@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, MoreHorizontal, Search, Send, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, Search, Send, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ForwardMessageDialog, type ChatDestination } from "@/components/chat/forward-message-dialog";
+import { MessageActionArea, MessageActionButton, type MessageAction } from "@/components/chat/message-actions";
 import { DesktopChatControls } from "@/components/chat/desktop-chat-controls";
 
 type GroupFields = { memberCount: number; canManage: boolean };
@@ -16,7 +18,7 @@ type GroupMember = { id: string; name: string };
 type GroupDetails = { canManage: boolean; members: GroupMember[] };
 type Quote = { id: string; senderId: string; senderName?: string; body: string; deletedAt: string | null };
 type Message = Quote & {
-  createdAt: string; readAt: string | null; editedAt: string | null; replyTo: Quote | null;
+  createdAt: string; forwarded?: boolean; readAt: string | null; editedAt: string | null; replyTo: Quote | null;
   reactions: { memberId: string; emoji: string }[];
 };
 type History = { messages: Message[]; olderCursor: string | null; readCreatedAt?: string | null; readMessageId?: string | null };
@@ -194,7 +196,7 @@ export function MemberChat({ viewerId, peers: initial, groups: initialGroups }: 
             {!visible.length && <li className="p-3 text-sm text-slate-600">{entries.length ? "No matching conversations." : "No teammates available. Check your team assignment with an admin."}</li>}
           </ul>
         </aside>
-        {selected ? <Conversation key={selectedId} viewerId={viewerId} peer={selected} teammates={peers} onBack={() => setSelectedId(undefined)} refreshInbox={refreshInbox} />
+        {selected ? <Conversation key={selectedId} viewerId={viewerId} peer={selected} teammates={peers} conversations={entries} onBack={() => setSelectedId(undefined)} refreshInbox={refreshInbox} />
           : <div className="hidden place-content-center bg-[#e7eff5] p-8 text-center md:grid">
             <span className="mx-auto mb-4 rounded-2xl bg-white/80 p-4 text-sky-700"><MessageCircle aria-hidden="true" className="size-8" /></span>
             <p className="text-lg font-semibold text-slate-800">Choose a conversation</p>
@@ -250,8 +252,8 @@ function GroupMemberForm({ teammates, minimum, onDone, create, invite }: {
   </form>;
 }
 
-function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
-  viewerId: string; peer: Peer; teammates: Peer[]; onBack: () => void; refreshInbox: () => void;
+function Conversation({ viewerId, peer, teammates, conversations, onBack, refreshInbox }: {
+  viewerId: string; peer: Peer; teammates: Peer[]; conversations: Peer[]; onBack: () => void; refreshInbox: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [initialized, setInitialized] = useState(false);
@@ -263,7 +265,8 @@ function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
   const [actionError, setActionError] = useState("");
   const [draft, setDraft] = useState("");
   const [composer, setComposer] = useState<Composer>();
-  const [menu, setMenu] = useState<string>();
+  const [forwards, setForwards] = useState<Message>();
+  const [notice, setNotice] = useState("");
   const [atEnd, setAtEnd] = useState(true);
   const [details, setDetails] = useState<GroupDetails | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -462,8 +465,36 @@ function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
   function startComposer(action: Composer["action"], message: Message) {
     setComposer({ action, message });
     if (action === "edit") setDraft(message.body);
-    setMenu(undefined);
-    textarea.current?.focus();
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  const forwardTargets: ChatDestination[] = conversations.filter((entry) => entry.id !== peer.id || !!entry.group !== isGroup)
+    .map((entry) => ({ id: entry.id, name: entry.name, kind: entry.group ? "group" : "direct" }));
+
+  async function copyMessage(body: string) {
+    setNotice("");
+    setActionError("");
+    try {
+      await navigator.clipboard.writeText(body);
+      setNotice("Message copied.");
+    } catch {
+      setActionError("Could not access the clipboard. Select the text and copy it manually.");
+    }
+  }
+
+  function runMessageAction(action: MessageAction, message: Message) {
+    if (message.deletedAt || unavailable) return;
+    if (action === "reply" || action === "edit") startComposer(action, message);
+    else if (action === "copy") void copyMessage(message.body);
+    else if (action === "delete") setDeleteTarget(message.id);
+    else if (action === "forward") {
+      setNotice("");
+      setActionError("");
+      requestAnimationFrame(() => setForwards(message));
+    } else {
+      const current = message.reactions.find((reaction) => reaction.memberId === viewerId)?.emoji;
+      void change({ action: "react", messageId: message.id, emoji: current === action.emoji ? null : action.emoji });
+    }
   }
 
   return (
@@ -538,32 +569,24 @@ function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
             const date = day.format(new Date(message.createdAt));
             const differentDay = index === 0 || day.format(new Date(messages[index - 1].createdAt)) !== date;
             const mineReaction = message.reactions.find((reaction) => reaction.memberId === viewerId)?.emoji;
+            const actions = message.deletedAt || unavailable ? undefined : {
+              canForward: forwardTargets.length > 0, canEdit: mine && !message.forwarded, canDelete: mine,
+              reactions, activeReaction: mineReaction, busy,
+            };
             return <div key={message.id}>
               {differentDay && <p className="mx-auto mt-3 mb-2 w-fit rounded-full bg-slate-600/90 px-2.5 py-1 text-[11px] font-semibold text-white">{date}</p>}
-              <article className={cn("group relative w-fit max-w-[91%] rounded-2xl px-3 py-2 shadow-xs sm:max-w-[78%]",
+              <MessageActionArea actions={actions} onAction={(action) => runMessageAction(action, message)} className={cn("group relative w-fit max-w-[91%] rounded-2xl px-3 py-2 shadow-xs sm:max-w-[78%]",
                 mine ? "ml-auto rounded-br-sm bg-[#d7efff]" : "rounded-bl-sm bg-white")}>
                 {isGroup && !mine && <div className="mb-1 text-xs font-semibold text-indigo-800">{name(message.senderId, message.senderName)}</div>}
+                {message.forwarded && !message.deletedAt && <p className="mb-1 text-xs font-medium text-sky-800">Forwarded message</p>}
                 {message.replyTo && !message.deletedAt && <blockquote className="mb-1.5 max-w-full rounded-md border-l-2 border-sky-600 bg-sky-800/5 px-2 py-1 text-xs [overflow-wrap:anywhere]">
                   <div className="font-semibold text-sky-800">{name(message.replyTo.senderId, message.replyTo.senderName)}</div>
                   <div className="line-clamp-2 text-slate-600">{message.replyTo.deletedAt ? "Deleted message" : message.replyTo.body}</div>
                 </blockquote>}
                 <div className="flex min-w-0 items-start gap-1">
                   <p className={cn("min-w-0 flex-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", message.deletedAt && "text-slate-500 italic")}>{message.deletedAt ? "Message deleted" : message.body}</p>
-                  {!message.deletedAt && <button type="button" aria-label="Message actions" aria-expanded={menu === message.id}
-                    onClick={() => setMenu(menu === message.id ? undefined : message.id)} className="-mt-0.5 shrink-0 rounded px-1 text-slate-600 hover:bg-sky-100"><MoreHorizontal className="size-4" /></button>}
+                  {actions && <MessageActionButton actions={actions} onAction={(action) => runMessageAction(action, message)} />}
                 </div>
-                {menu === message.id && !message.deletedAt && <div className={cn("relative z-10 mt-2 rounded-lg border border-slate-200 bg-white p-1.5 text-xs shadow-sm", mine && "ml-auto")}>
-                  <div className="flex flex-wrap gap-1">
-                    <button type="button" onClick={() => startComposer("reply", message)} className={button}>Reply</button>
-                    {mine && <button type="button" onClick={() => startComposer("edit", message)} className={button}>Edit</button>}
-                    {mine && <button type="button" onClick={() => { setDeleteTarget(message.id); setMenu(undefined); }} className={cn(button, "text-rose-700")}>Delete</button>}
-                  </div>
-                  <div className="flex flex-wrap gap-0.5 border-t border-slate-100 pt-1">
-                    {reactions.map((emoji) => <button key={emoji} type="button" disabled={busy} aria-label={`React ${emoji}`} aria-pressed={mineReaction === emoji}
-                      onClick={() => { setMenu(undefined); void change({ action: "react", messageId: message.id, emoji: mineReaction === emoji ? null : emoji }); }}
-                      className="rounded px-1.5 py-1 hover:bg-slate-100 disabled:opacity-40">{emoji}</button>)}
-                  </div>
-                </div>}
                 {deleteTarget === message.id && !message.deletedAt && <div className="my-1 rounded-lg bg-white p-2 text-xs text-slate-700">
                   <p className="mb-1 font-semibold">{isGroup ? "Delete this message for everyone?" : "Delete this message for both people?"}</p>
                   <div className="flex gap-3">
@@ -584,7 +607,7 @@ function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
                     ? <CheckCheck role="img" aria-label="Read" className="size-4 text-sky-700" />
                     : <Check role="img" aria-label="Sent" className="size-4" />)}
                 </div>
-              </article>
+              </MessageActionArea>
             </div>;
           })}
         </div>
@@ -592,6 +615,22 @@ function Conversation({ viewerId, peer, teammates, onBack, refreshInbox }: {
           onClick={() => { if (view.current) view.current.scrollTop = view.current.scrollHeight; void markLatest(); }}><ArrowDown className="size-4" /></button>}
       </div>
 
+      {forwards && !unavailable && <ForwardMessageDialog key={forwards.id} text={forwards.body} targets={forwardTargets}
+        close={() => setForwards(undefined)} send={async ({ kind, id, name }) => {
+          try {
+            const result = await chatWrite("POST", {
+              action: "forward", messageId: forwards.id, expectedBody: forwards.body,
+              from: { kind: isGroup ? "group" : "direct", id: peer.id }, to: { kind, id },
+            }, AbortSignal.timeout(15_000));
+            if (!result.message) throw new Error();
+            setNotice(`Message forwarded to ${name}.`);
+            refreshInbox();
+          } catch (failure) {
+            if (failure instanceof ChatError) throw failure;
+            throw new Error("Delivery couldn’t be confirmed. Check the destination chat before trying again.");
+          }
+        }} />}
+      {notice && <p role="status" className="border-t border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">{notice}</p>}
       {(error || actionError) && <p role="status" className="border-t border-slate-200 bg-white px-3 py-1.5 text-xs text-rose-700">{error || actionError}</p>}
       {!unavailable && <form onSubmit={send} className="border-t border-slate-200 bg-white p-2.5 sm:px-4">
         {composer && <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg bg-sky-50 px-2.5 py-1.5">
