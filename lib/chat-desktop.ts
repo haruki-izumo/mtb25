@@ -112,6 +112,12 @@ export async function pushTargets(messageId: string) {
       AND target.id <> sender.id AND target."teamId" = sender."teamId" AND target.role IN ('ADMIN','MEMBER')
     JOIN "ChatPushSubscription" sub ON sub."userId" = target.id
     WHERE msg.id = ${messageId} AND msg."deletedAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "ChatConversationMute" mute
+        WHERE mute."userId" = target.id AND mute."teamId" = target."teamId"
+          AND mute.kind = CASE WHEN msg."groupId" IS NULL THEN 'direct' ELSE 'group' END
+          AND mute."conversationId" = COALESCE(msg."groupId", msg."senderId")
+      )
   `;
 }
 

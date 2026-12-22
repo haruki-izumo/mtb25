@@ -70,7 +70,7 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("member chat with PostgreSQ
       expect(history?.messages).toHaveLength(2);
       expect(history?.messages).toEqual(expect.arrayContaining([outgoing, incoming]));
     }
-    expect(await getChatHistory(coworker, alice)).toEqual({ olderCursor: null, messages: [] });
+    expect(await getChatHistory(coworker, alice)).toEqual({ olderCursor: null, messages: [], pins: [] });
     expect(await getChatHistory(coworker, alice, outgoing?.id)).toBeNull();
   });
 

@@ -2,16 +2,19 @@
 
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
-import { Copy, Forward, MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
+import { Copy, Forward, MoreHorizontal, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const popupClass = "min-w-40 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-200 bg-white p-1.5 text-sm text-slate-800 shadow-lg outline-none";
 const itemClass = "flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-highlighted:bg-sky-50 data-highlighted:text-sky-950 data-disabled:opacity-40 [&_svg]:size-4";
 
-export type MessageAction = "reply" | "copy" | "forward" | "edit" | "delete" | { emoji: string };
+export type MessageAction = "reply" | "copy" | "forward" | "edit" | "delete" | "pin" | { emoji: string };
 type MessageActionProps = {
   canForward: boolean;
+  canCopy?: boolean;
+  canPin?: boolean;
+  pinned?: boolean;
   canEdit: boolean;
   canDelete: boolean;
   reactions: readonly string[];
@@ -25,8 +28,9 @@ function Items({ context, actions, onAction }: { context?: boolean; actions: Mes
   const Separator = context ? ContextMenu.Separator : Menu.Separator;
   return <>
     <Item className={itemClass} onClick={() => onAction("reply")}><Reply aria-hidden />Reply</Item>
-    <Item className={itemClass} onClick={() => onAction("copy")}><Copy aria-hidden />Copy text</Item>
+    {actions.canCopy !== false && <Item className={itemClass} onClick={() => onAction("copy")}><Copy aria-hidden />Copy text</Item>}
     <Item className={itemClass} disabled={!actions.canForward || actions.busy} onClick={() => onAction("forward")}><Forward aria-hidden />Forward…</Item>
+    {actions.canPin && <Item className={itemClass} disabled={actions.busy} onClick={() => onAction("pin")}>{actions.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}{actions.pinned ? "Unpin message" : "Pin message"}</Item>}
     {actions.canEdit && <Item className={itemClass} disabled={actions.busy} onClick={() => onAction("edit")}><Pencil aria-hidden />Edit</Item>}
     {actions.canDelete && <Item className={cn(itemClass, "text-rose-700")} disabled={actions.busy} onClick={() => onAction("delete")}><Trash2 aria-hidden />Delete</Item>}
     <Separator className="my-1 border-t border-slate-100" />

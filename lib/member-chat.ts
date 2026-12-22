@@ -1,3 +1,5 @@
+import { attachmentSelect } from "@/lib/chat-attachment-select";
+import { readChatPins } from "@/lib/chat-pin-data";
 import { Prisma, type Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -21,9 +23,10 @@ export const changeMessageSchema = z.discriminatedUnion("action", [
 export const chatSearchSchema = z.string().trim().min(2).max(100).refine((value) => !value.includes("\0"));
 
 const memberSelect = { id: true, name: true } as const;
-const messageSelect = {
-  id: true, senderId: true, body: true, forwarded: true, createdAt: true, readAt: true, editedAt: true, deletedAt: true,
+export const directMessageSelect = {
+  id: true, senderId: true, body: true, forwarded: true, pinnedAt: true, createdAt: true, readAt: true, editedAt: true, deletedAt: true,
   replyTo: { select: { id: true, senderId: true, body: true, deletedAt: true } },
+  attachment: { select: attachmentSelect },
   reactions: { select: { memberId: true, emoji: true }, orderBy: { memberId: "asc" } },
 } satisfies Prisma.ChatMessageSelect;
 const orderBy = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.ChatMessageOrderByWithRelationInput[];
@@ -93,7 +96,7 @@ export async function getChatInbox(viewerId: string) {
   `;
 }
 
-function conversationWhere(viewerId: string, peerId: string): Prisma.ChatMessageWhereInput {
+export function conversationWhere(viewerId: string, peerId: string): Prisma.ChatMessageWhereInput {
   return {
     OR: [
       { senderId: viewerId, recipientId: peerId },
@@ -102,7 +105,7 @@ function conversationWhere(viewerId: string, peerId: string): Prisma.ChatMessage
   };
 }
 
-async function isEligiblePeer(db: ChatDB, viewerId: string, peerId: string) {
+export async function isEligiblePeer(db: ChatDB, viewerId: string, peerId: string) {
   if (viewerId === peerId) return false;
   const teamId = await memberTeam(db, viewerId);
   if (!teamId) return false;
@@ -112,7 +115,7 @@ async function isEligiblePeer(db: ChatDB, viewerId: string, peerId: string) {
   });
 }
 
-function summarize(row: Prisma.ChatMessageGetPayload<{ select: typeof messageSelect }>) {
+export function summarizeDirectMessage(row: Prisma.ChatMessageGetPayload<{ select: typeof directMessageSelect }>) {
   return { ...row, replyTo: row.replyTo ? { ...row.replyTo, body: row.replyTo.body.slice(0, 140) } : null };
 }
 
@@ -133,12 +136,13 @@ export async function getChatHistory(viewerId: string, peerId: string, before?: 
     } : undefined;
     const rows = await db.chatMessage.findMany({
       where: window ? { AND: [where, window] } : where,
-      select: messageSelect, orderBy, take: PAGE_SIZE + 1,
+      select: directMessageSelect, orderBy, take: PAGE_SIZE + 1,
     });
     const page = rows.slice(0, PAGE_SIZE);
     return {
       olderCursor: rows.length > PAGE_SIZE ? page[PAGE_SIZE - 1].id : null,
-      messages: page.reverse().map(summarize),
+      messages: page.reverse().map(summarizeDirectMessage),
+      ...(before ? {} : { pins: await readChatPins(db, where) }),
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
@@ -164,7 +168,7 @@ export async function searchChat(viewerId: string, peerId: string, term: string)
 export async function readForwardableDirectMessage(db: ChatDB, viewerId: string, peerId: string, id: string) {
   if (!await isEligiblePeer(db, viewerId, peerId)) return null;
   return db.chatMessage.findFirst({
-    where: { ...conversationWhere(viewerId, peerId), id, deletedAt: null },
+    where: { ...conversationWhere(viewerId, peerId), id, deletedAt: null, attachment: { is: null } },
     select: { body: true },
   });
 }
@@ -175,9 +179,9 @@ export async function sendDirectMessageInTransaction(db: ChatDB, viewerId: strin
     where: { AND: [conversationWhere(viewerId, input.peerId), { id: input.replyToId, deletedAt: null }] },
     select: { id: true },
   })) return null;
-  return summarize(await db.chatMessage.create({
+  return summarizeDirectMessage(await db.chatMessage.create({
     data: { senderId: viewerId, recipientId: input.peerId, body: input.body, replyToId: input.replyToId, forwarded },
-    select: messageSelect,
+    select: directMessageSelect,
   }));
 }
 
@@ -192,7 +196,7 @@ export async function changeChatMessage(viewerId: string, input: z.infer<typeof 
     if (!await isEligiblePeer(db, viewerId, peerId)) return null;
     const row = await db.chatMessage.findFirst({
       where: { AND: [conversationWhere(viewerId, peerId), { id: messageId, deletedAt: null }] },
-      select: { id: true, senderId: true, recipientId: true, createdAt: true, forwarded: true },
+      select: { id: true, senderId: true, recipientId: true, createdAt: true, forwarded: true, attachment: { select: { id: true } } },
     });
     if (!row) return null;
     if (action === "read") {
@@ -208,12 +212,13 @@ export async function changeChatMessage(viewerId: string, input: z.infer<typeof 
     }
     if ((action === "edit" || action === "delete") && row.senderId !== viewerId) return null;
     if (action === "edit") {
-      if (row.forwarded) return null;
+      if (row.forwarded || row.attachment) return null;
       await db.chatMessage.update({ where: { id: row.id }, data: { body: input.body, editedAt: new Date() } });
     } else if (action === "delete") {
       await db.chatReaction.deleteMany({ where: { messageId: row.id } });
+      await db.chatAttachment.deleteMany({ where: { messageId: row.id } });
       // Keep a pagination/reply anchor but never retain the deleted text here.
-      await db.chatMessage.update({ where: { id: row.id }, data: { body: "", deletedAt: new Date() } });
+      await db.chatMessage.update({ where: { id: row.id }, data: { body: "", deletedAt: new Date(), pinnedAt: null } });
     } else if (input.emoji === null) {
       await db.chatReaction.deleteMany({ where: { messageId: row.id, memberId: viewerId } });
     } else {

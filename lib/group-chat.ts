@@ -1,3 +1,6 @@
+import { resolveGroupMentions } from "@/lib/chat-group-mentions";
+import { attachmentSelect } from "@/lib/chat-attachment-select";
+import { readChatPins } from "@/lib/chat-pin-data";
 import { Prisma, type Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -33,14 +36,15 @@ const serializable = { isolationLevel: Prisma.TransactionIsolationLevel.Serializ
 type ChatDB = Prisma.TransactionClient;
 const member = { id: true, name: true } as const;
 const orderBy = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.ChatMessageOrderByWithRelationInput[];
-const selectMessage = {
-  id: true, senderId: true, body: true, forwarded: true, createdAt: true, editedAt: true, deletedAt: true,
+export const groupMessageSelect = {
+  id: true, senderId: true, body: true, forwarded: true, pinnedAt: true, mentionedUserIds: true, createdAt: true, editedAt: true, deletedAt: true,
   sender: { select: { name: true } },
   replyTo: { select: { id: true, senderId: true, body: true, createdAt: true, deletedAt: true, sender: { select: { name: true } } } },
+  attachment: { select: attachmentSelect },
   reactions: { select: { memberId: true, emoji: true }, orderBy: { memberId: "asc" } },
 } satisfies Prisma.ChatMessageSelect;
 
-function serialize(message: Prisma.ChatMessageGetPayload<{ select: typeof selectMessage }>, joinedAt: Date) {
+export function summarizeGroupMessage(message: Prisma.ChatMessageGetPayload<{ select: typeof groupMessageSelect }>, joinedAt: Date) {
   const { sender, replyTo, ...row } = message;
   const quote = replyTo && replyTo.createdAt >= joinedAt ? {
     id: replyTo.id, senderId: replyTo.senderId, senderName: replyTo.sender.name,
@@ -49,7 +53,7 @@ function serialize(message: Prisma.ChatMessageGetPayload<{ select: typeof select
   return { ...row, senderName: sender.name, readAt: null, replyTo: quote };
 }
 
-async function membership(db: ChatDB, userId: string, groupId: string) {
+export async function membership(db: ChatDB, userId: string, groupId: string) {
   const viewer = await db.user.findFirst({
     where: { id: userId, role: { in: roles }, teamId: { not: null } },
     select: { teamId: true },
@@ -64,19 +68,19 @@ async function membership(db: ChatDB, userId: string, groupId: string) {
   });
 }
 
-function visibleTo(joinedAt: Date, groupId: string): Prisma.ChatMessageWhereInput {
+export function visibleTo(joinedAt: Date, groupId: string): Prisma.ChatMessageWhereInput {
   return { groupId, createdAt: { gte: joinedAt } };
 }
 
 export type GroupInboxEntry = {
   id: string; name: string; preview: string | null; latestAt: Date | null;
-  latestFromMe: boolean | null; unread: number; memberCount: number; canManage: boolean;
+  latestFromMe: boolean | null; unread: number; mentionUnread: number; memberCount: number; canManage: boolean;
 };
 
 export function getGroupChatInbox(viewerId: string) {
   return prisma.$queryRaw<GroupInboxEntry[]>`
     SELECT g."id", g."name", latest.preview, latest."createdAt" AS "latestAt",
-      latest."senderId" = v.id AS "latestFromMe", COALESCE(unread.total, 0)::int AS unread,
+      latest."senderId" = v.id AS "latestFromMe", COALESCE(unread.total, 0)::int AS unread, COALESCE(unread.mentions, 0)::int AS "mentionUnread",
       COALESCE(members.total, 0)::int AS "memberCount", COALESCE(g."managerId" = v.id, false) AS "canManage"
     FROM "User" v
     JOIN "ChatGroupMember" access ON access."userId" = v.id
@@ -88,7 +92,7 @@ export function getGroupChatInbox(viewerId: string) {
       ORDER BY msg."createdAt" DESC, msg.id DESC LIMIT 1
     ) latest ON true
     LEFT JOIN LATERAL (
-      SELECT COUNT(*) AS total FROM "ChatMessage" msg
+      SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE v.id = ANY(msg."mentionedUserIds")) AS mentions FROM "ChatMessage" msg
       WHERE msg."groupId" = g.id AND msg."senderId" <> v.id AND msg."deletedAt" IS NULL AND msg."createdAt" >= access."joinedAt"
       AND (access."readCreatedAt" IS NULL OR (msg."createdAt", msg.id) > (access."readCreatedAt", access."readMessageId"))
     ) unread ON true
@@ -153,12 +157,13 @@ export async function getGroupChatHistory(viewerId: string, groupId: string, bef
         { createdAt: { lt: cursor.createdAt, gte: access.joinedAt } },
         { createdAt: cursor.createdAt, id: { lt: cursor.id } },
       ] } : base,
-      select: selectMessage, orderBy, take: 51,
+      select: groupMessageSelect, orderBy, take: 51,
     });
     const page = rows.slice(0, 50);
     return {
       olderCursor: rows.length > 50 ? page[49].id : null,
-      messages: page.reverse().map((row) => serialize(row, access.joinedAt)),
+      messages: page.reverse().map((row) => summarizeGroupMessage(row, access.joinedAt)),
+      ...(before ? {} : { pins: await readChatPins(db, base) }),
       readMessageId: access.readMessageId,
       readCreatedAt: access.readCreatedAt,
     };
@@ -187,7 +192,7 @@ export async function readForwardableGroupMessage(db: ChatDB, viewerId: string, 
   const access = await membership(db, viewerId, groupId);
   if (!access) return null;
   return db.chatMessage.findFirst({
-    where: { ...visibleTo(access.joinedAt, groupId), id, deletedAt: null },
+    where: { ...visibleTo(access.joinedAt, groupId), id, deletedAt: null, attachment: { is: null } },
     select: { body: true },
   });
 }
@@ -201,9 +206,10 @@ export async function sendGroupMessageInTransaction(db: ChatDB, viewerId: string
     where: { ...visibleTo(access.joinedAt, input.groupId), id: input.replyToId, deletedAt: null },
     select: { id: true },
   })) return null;
-  return serialize(await db.chatMessage.create({
-    data: { senderId: viewerId, groupId: input.groupId, body: input.body, replyToId: input.replyToId, forwarded },
-    select: selectMessage,
+  const mentionedUserIds = forwarded ? [] : await resolveGroupMentions(db, input.groupId, access.group.teamId, viewerId, input.body);
+  return summarizeGroupMessage(await db.chatMessage.create({
+    data: { senderId: viewerId, groupId: input.groupId, body: input.body, replyToId: input.replyToId, forwarded, mentionedUserIds },
+    select: groupMessageSelect,
   }), access.joinedAt);
 }
 
@@ -239,7 +245,7 @@ export async function changeGroupChat(viewerId: string, input: z.infer<typeof gr
     }
     const row = await db.chatMessage.findFirst({
       where: { ...visibleTo(access.joinedAt, groupId), id: input.messageId, deletedAt: null },
-      select: { id: true, senderId: true, createdAt: true, forwarded: true },
+      select: { id: true, senderId: true, createdAt: true, forwarded: true, attachment: { select: { id: true } } },
     });
     if (!row) return null;
     if (action === "read") {
@@ -248,11 +254,13 @@ export async function changeGroupChat(viewerId: string, input: z.infer<typeof gr
         await db.chatGroupMember.update({ where: key, data: { readCreatedAt: row.createdAt, readMessageId: row.id } });
       }
     } else if (action === "edit" || action === "delete") {
-      if (row.senderId !== viewerId || (action === "edit" && row.forwarded)) return null;
-      if (action === "edit") await db.chatMessage.update({ where: { id: row.id }, data: { body: input.body, editedAt: new Date() } });
+      if (row.senderId !== viewerId || (action === "edit" && (row.forwarded || row.attachment))) return null;
+      if (action === "edit") await db.chatMessage.update({ where: { id: row.id }, data: { body: input.body, editedAt: new Date(),
+        mentionedUserIds: await resolveGroupMentions(db, groupId, access.group.teamId, viewerId, input.body, row.createdAt) } });
       else {
         await db.chatReaction.deleteMany({ where: { messageId: row.id } });
-        await db.chatMessage.update({ where: { id: row.id }, data: { body: "", deletedAt: new Date() } });
+        await db.chatAttachment.deleteMany({ where: { messageId: row.id } });
+        await db.chatMessage.update({ where: { id: row.id }, data: { body: "", deletedAt: new Date(), pinnedAt: null, mentionedUserIds: [] } });
       }
     } else if (input.emoji === null) {
       await db.chatReaction.deleteMany({ where: { messageId: row.id, memberId: viewerId } });

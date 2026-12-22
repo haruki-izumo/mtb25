@@ -225,6 +225,23 @@ the text and destination before sending. It creates a separate copy with a
 Forwarded message label and does not include the source sender, conversation,
 replies, or reactions. Deleting the original does not delete a forwarded copy.
 
+Use **Pin message** from message actions (any participant in a direct chat;
+group manager in a group). Pins, search results, and reply quotes open a bounded
+window around the original. **Back to latest** returns to the live conversation.
+New group members still cannot browse or open pre-join messages.
+
+Use the paperclip for private PNG, JPEG, WebP, or PDF attachments up to 5 MB.
+Images preview in chat and PDFs download. Attachments are checked against
+conversation access on every read and aren't included in text forwards;
+deleting the original message removes the stored file.
+
+In groups, **Mention teammate** adds a tag and that teammate sees **Mentioned
+you** and an unread @ marker in the inbox. The bell in each conversation mutes browser/PWA push notifications for
+that chat without marking it read. This does not change the separate native
+Windows preview's notification logic. Active conversations refresh about every
+three seconds, idle conversations about every eight, and hidden tabs pause.
+Typing signals expire after ten seconds and never include the draft text.
+
 ### Follow-up queue
 
 Open **Follow-ups** to see due and overdue application steps, later follow-ups, upcoming booked interviews, and records missing a next step. Members see assigned profiles; designated interviewers can view, but not edit, their profiles' follow-up plans. Admins can view all profiles. To schedule a step, choose an eligible owner, write the action, and pick a calendar date. This is separate from application ownership and does not change bid totals. Marking a step done clears the plan; an open application returns to the missing-step list until another step is scheduled. Interview times and “today” use your account timezone. No messages or reminders are sent.

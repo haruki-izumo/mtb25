@@ -1,8 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, Search, Send, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowDown, Check, CheckCheck, MessageCircle, Pin, Search, Send, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ChatAttachmentPicker, ChatAttachmentView } from "@/components/chat/chat-attachments";
+import type { ChatAttachmentInfo } from "@/lib/chat-attachment-policy";
+import { useChatPoll, useChatTyping } from "@/components/chat/use-chat-activity";
+import { ChatMuteButton } from "@/components/chat/chat-mute-button";
+import { GroupMentionPicker } from "@/components/chat/group-mention-picker";
+import { displayGroupMentions } from "@/lib/chat-mention-text";
 import { ForwardMessageDialog, type ChatDestination } from "@/components/chat/forward-message-dialog";
 import { MessageActionArea, MessageActionButton, type MessageAction } from "@/components/chat/message-actions";
 import { DesktopChatControls } from "@/components/chat/desktop-chat-controls";
@@ -10,7 +16,7 @@ import { DesktopChatControls } from "@/components/chat/desktop-chat-controls";
 type GroupFields = { memberCount: number; canManage: boolean };
 type Peer = {
   id: string; name: string; avatarColor: string; preview: string | null;
-  latestAt: string | null; latestFromMe: boolean | null; unread: number;
+  latestAt: string | null; latestFromMe: boolean | null; unread: number; mentionUnread?: number;
   group?: GroupFields;
 };
 type GroupEntry = Omit<Peer, "group" | "avatarColor"> & GroupFields;
@@ -18,10 +24,13 @@ type GroupMember = { id: string; name: string };
 type GroupDetails = { canManage: boolean; members: GroupMember[] };
 type Quote = { id: string; senderId: string; senderName?: string; body: string; deletedAt: string | null };
 type Message = Quote & {
-  createdAt: string; forwarded?: boolean; readAt: string | null; editedAt: string | null; replyTo: Quote | null;
+  createdAt: string; pinnedAt?: string | null; forwarded?: boolean; readAt: string | null; editedAt: string | null; replyTo: Quote | null;
+  attachment?: ChatAttachmentInfo | null;
+  mentionedUserIds?: string[];
   reactions: { memberId: string; emoji: string }[];
 };
-type History = { messages: Message[]; olderCursor: string | null; readCreatedAt?: string | null; readMessageId?: string | null };
+type PinEntry = { id: string; preview: string };
+type History = { pins?: PinEntry[]; messages: Message[]; olderCursor: string | null; readCreatedAt?: string | null; readMessageId?: string | null };
 type SearchResult = Pick<Message, "id" | "senderId" | "senderName" | "body" | "createdAt">;
 type Composer = { action: "reply" | "edit"; message: Message };
 type Change = { action: "read" | "delete"; messageId: string } |
@@ -61,56 +70,6 @@ async function chatWrite(method: "POST" | "PATCH", body: object, signal?: AbortS
   const result = await response.json() as { message?: Message; error?: string; group?: { id: string } };
   if (!response.ok) throw new ChatError(response.status, result.error ?? "Could not update chat.");
   return result;
-}
-
-function useChatPoll<T>(url: string, interval: number, onData: (data: T) => void, onError?: (status?: number) => void) {
-  const trigger = useRef<() => void>(() => {});
-  useEffect(() => {
-    const controller = new AbortController();
-    let etag = "";
-    let flight = false;
-    let pending = false;
-    let blocked = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function run() {
-      if (controller.signal.aborted || blocked || document.visibilityState !== "visible") return;
-      if (flight) { pending = true; return; }
-      clearTimeout(timer);
-      flight = true;
-      try {
-        const response = await fetch(url, {
-          cache: "no-store", headers: etag ? { "If-None-Match": etag } : {}, signal: controller.signal,
-        });
-        if (response.status === 304) return;
-        if (!response.ok) throw new ChatError(response.status, "Chat refresh failed.");
-        const data = await response.json() as T;
-        if (controller.signal.aborted) return;
-        etag = response.headers.get("etag") ?? "";
-        onData(data);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        const status = error instanceof ChatError ? error.status : undefined;
-        blocked = status === 401 || status === 403 || status === 404;
-        onError?.(status);
-      } finally {
-        flight = false;
-        if (!controller.signal.aborted && !blocked && document.visibilityState === "visible") {
-          timer = setTimeout(run, pending ? 0 : interval);
-        }
-        pending = false;
-      }
-    }
-    trigger.current = () => { etag = ""; void run(); };
-    function visible() { if (document.visibilityState === "visible") void run(); else clearTimeout(timer); }
-    document.addEventListener("visibilitychange", visible);
-    void run();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [url, interval, onData, onError]);
-  return useCallback(() => trigger.current(), []);
 }
 
 export function MemberChat({ viewerId, peers: initial, groups: initialGroups }: {
@@ -188,6 +147,7 @@ export function MemberChat({ viewerId, peers: initial, groups: initialGroups }: 
                   </span>
                   <span className="mt-1 flex items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-xs text-slate-600">{peer.latestFromMe ? "You: " : ""}{peer.preview || (peer.group ? `${peer.group.memberCount} members · New group` : "Start a conversation")}</span>
+                    {!!peer.mentionUnread && <span aria-label="Unread mention" title="Unread mention" className="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">@</span>}
                     {peer.unread > 0 && <span aria-label={`${peer.unread} unread`} className="rounded-full bg-sky-700 px-1.5 py-0.5 text-[10px] font-bold text-white">{peer.unread > 99 ? "99+" : peer.unread}</span>}
                   </span>
                 </span>
@@ -267,6 +227,11 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
   const [composer, setComposer] = useState<Composer>();
   const [forwards, setForwards] = useState<Message>();
   const [notice, setNotice] = useState("");
+  const [pins, setPins] = useState<PinEntry[]>([]);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
+  const [jumpWindow, setJumpWindow] = useState<Message[] | null>(null);
+  const [jumpTarget, setJumpTarget] = useState<string>();
+  const jumpRequest = useRef<AbortController | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const [details, setDetails] = useState<GroupDetails | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -285,6 +250,11 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
   const latest = useRef<Message[]>([]);
   const mayRead = useRef(true);
   const isGroup = !!peer.group;
+  const { typing, receive, announce } = useChatTyping(peer.id, isGroup);
+  const viewingOlder = jumpWindow !== null;
+  const shownMessages = jumpWindow ?? messages;
+  const navigationTarget = { kind: isGroup ? "group" as const : "direct" as const, id: peer.id };
+  const navUrl = "/api/chat/navigation?" + new URLSearchParams(navigationTarget);
   const historyUrl = `/api/chat?${isGroup ? "group" : "peer"}=${encodeURIComponent(peer.id)}`;
   const name = (id: string, senderName?: string) => id === viewerId ? "You" : senderName ?? peer.name;
   const readCursor = useRef<{ id: string | null; date: string | null }>({ id: null, date: null });
@@ -302,7 +272,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
     return !e || e.scrollHeight - e.scrollTop - e.clientHeight < 72;
   }, []);
   const markLatest = useCallback(async () => {
-    if (!nearEnd() || !mayRead.current || document.visibilityState !== "visible" || !document.hasFocus()) return;
+    if (viewingOlder || !nearEnd() || !mayRead.current || document.visibilityState !== "visible" || !document.hasFocus()) return;
     const unread = latest.current.findLast((m) => {
       if (m.deletedAt || m.senderId === viewerId) return false;
       if (!isGroup) return !m.readAt;
@@ -315,7 +285,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       await chatWrite("PATCH", { [isGroup ? "groupId" : "peerId"]: peer.id, messageId: unread.id, action: "read" });
       refreshInbox();
     } catch { if (readThrough.current === unread.id) readThrough.current = null; }
-  }, [isGroup, nearEnd, peer.id, refreshInbox, viewerId]);
+  }, [isGroup, nearEnd, peer.id, refreshInbox, viewerId, viewingOlder]);
   const onHistory = useCallback((data: History) => {
     if (initial.current) {
       initial.current = false;
@@ -323,6 +293,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
     }
     if (scrolling.current === null && nearEnd()) scrolling.current = "end";
     latest.current = data.messages;
+    if (data.pins) setPins(data.pins);
     readCursor.current = { id: data.readMessageId ?? null, date: data.readCreatedAt ?? null };
     setMessages((old) => merge(old, data.messages));
     setInitialized(true);
@@ -334,6 +305,10 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       setUnavailable(true);
       latest.current = [];
       setMessages([]);
+      setPins([]);
+      setJumpWindow(null);
+      setJumpTarget(undefined);
+      jumpRequest.current?.abort();
       setOlder(null);
       setResults(null);
       setComposer(undefined);
@@ -344,14 +319,21 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       setError("Could not refresh chat. Retrying shortly.");
     }
   }, []);
-  const refresh = useChatPoll(historyUrl, 8_000, onHistory, onError);
+  const refresh = useChatPoll(historyUrl, 8_000, onHistory, onError, receive, 3_000);
   useEffect(() => {
     const e = view.current;
     const scroll = scrolling.current;
-    if (e && scroll) e.scrollTop = scroll === "end" ? e.scrollHeight : scroll.top + e.scrollHeight - scroll.height;
+    if (!viewingOlder && e && scroll) e.scrollTop = scroll === "end" ? e.scrollHeight : scroll.top + e.scrollHeight - scroll.height;
     scrolling.current = null;
     void markLatest();
-  }, [messages, markLatest]);
+  }, [messages, markLatest, viewingOlder]);
+  useEffect(() => () => jumpRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!jumpTarget || unavailable) return;
+    const target = document.getElementById("chat-message-" + jumpTarget);
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
+  }, [jumpTarget, jumpWindow, unavailable]);
   useEffect(() => {
     window.addEventListener("focus", markLatest);
     document.addEventListener("visibilitychange", markLatest);
@@ -360,6 +342,63 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       document.removeEventListener("visibilitychange", markLatest);
     };
   }, [markLatest]);
+
+  function backToLatest() {
+    jumpRequest.current?.abort();
+    scrolling.current = "end";
+    setJumpTarget(undefined);
+    setJumpWindow(null);
+    setAtEnd(true);
+  }
+
+  async function jumpToMessage(id: string) {
+    if (!mayRead.current) return;
+    jumpRequest.current?.abort();
+    const controller = new AbortController();
+    jumpRequest.current = controller;
+    setActionError("");
+    try {
+      const response = await fetch(navUrl + "&around=" + encodeURIComponent(id), {
+        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!response.ok) throw new ChatError(response.status, "This message is no longer available.");
+      const window = await response.json() as { messages: Message[] };
+      if (controller.signal.aborted || !mayRead.current) return;
+      setJumpWindow(window.messages);
+      setJumpTarget(id);
+    } catch (error) {
+      if (!controller.signal.aborted) setActionError(error instanceof ChatError ? error.message : "Could not jump to this message.");
+    }
+  }
+
+  async function togglePin(message: Message) {
+    if (writeInFlight.current || !mayRead.current) return;
+    writeInFlight.current = true;
+    setBusy(true);
+    setNotice("");
+    setActionError("");
+    try {
+      const response = await fetch(navUrl, {
+        method: "PATCH", headers: { "Content-Type": "application/json", "X-Member-Chat": "1" },
+        body: JSON.stringify({ target: navigationTarget, messageId: message.id, pinned: !message.pinnedAt }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const result = await response.json() as { pinnedAt: string | null; error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not update pinned messages.");
+      if (!mayRead.current) return;
+      const applyPin = (rows: Message[]) => rows.map((row) => row.id === message.id ? { ...row, pinnedAt: result.pinnedAt } : row);
+      setMessages(applyPin);
+      setJumpWindow((old) => old ? applyPin(old) : old);
+      setPins((old) => {
+        const rest = old.filter((pin) => pin.id !== message.id);
+        return result.pinnedAt ? [{ id: message.id, preview: message.body.slice(0, 160) }, ...rest].slice(0, 20) : rest;
+      });
+      setNotice(result.pinnedAt ? "Message pinned." : "Message unpinned.");
+      refresh();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not update pinned messages.");
+    } finally { writeInFlight.current = false; setBusy(false); }
+  }
 
   async function loadOlder() {
     if (!older || olderBusy) return;
@@ -387,7 +426,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       await chatWrite("PATCH", { ...input, [isGroup ? "groupId" : "peerId"]: peer.id });
       if (!mayRead.current) return false;
       // Update already-loaded older messages immediately, too.
-      setMessages((old) => old.map((message) => {
+      const applyChange = (old: Message[]) => old.map((message) => {
         if (message.id !== input.messageId) {
           if (message.replyTo?.id === input.messageId && (input.action === "edit" || input.action === "delete")) {
             return { ...message, replyTo: { ...message.replyTo,
@@ -397,13 +436,16 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
           return message;
         }
         if (input.action === "edit") return { ...message, body: input.body, editedAt: new Date().toISOString() };
-        if (input.action === "delete") return { ...message, body: "", deletedAt: new Date().toISOString(), reactions: [] };
+        if (input.action === "delete") return { ...message, attachment: null, pinnedAt: null, body: "", deletedAt: new Date().toISOString(), reactions: [] };
         if (input.action === "react") return { ...message, reactions: [
           ...message.reactions.filter((reaction) => reaction.memberId !== viewerId),
           ...(input.emoji ? [{ memberId: viewerId, emoji: input.emoji }] : []),
         ] };
         return message;
-      }));
+      });
+      setMessages(applyChange);
+      setJumpWindow((old) => old ? applyChange(old) : old);
+      if (input.action === "delete") setPins((old) => old.filter((pin) => pin.id !== input.messageId));
       if (input.action === "edit" || input.action === "delete") setResults(null);
       refresh();
       refreshInbox();
@@ -419,6 +461,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
     event.preventDefault();
     const body = draft.trim();
     if (!body || writeInFlight.current || unavailable) return;
+    announce(false);
     if (composer?.action === "edit") {
       if (await change({ action: "edit", messageId: composer.message.id, body })) {
         setComposer(undefined);
@@ -434,7 +477,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
       if (!mayRead.current) return;
       const message = result.message;
       if (!message) throw new Error();
-      scrolling.current = "end";
+      backToLatest();
       setMessages((old) => merge(old, [message]));
       setDraft("");
       setComposer(undefined);
@@ -485,8 +528,9 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
   function runMessageAction(action: MessageAction, message: Message) {
     if (message.deletedAt || unavailable) return;
     if (action === "reply" || action === "edit") startComposer(action, message);
-    else if (action === "copy") void copyMessage(message.body);
+    else if (action === "copy") void copyMessage(isGroup || message.forwarded ? displayGroupMentions(message.body) : message.body);
     else if (action === "delete") setDeleteTarget(message.id);
+    else if (action === "pin") void togglePin(message);
     else if (action === "forward") {
       setNotice("");
       setActionError("");
@@ -509,6 +553,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
         {isGroup && <button type="button" aria-label="Group members" aria-expanded={!!details}
           onClick={() => { if (details) { setDetails(null); setInviteOpen(false); setConfirmLeave(false); } else void loadGroupDetails(); }}
           className={button}><Users className="size-5" /></button>}
+        {!unavailable && <ChatMuteButton key={historyUrl} kind={navigationTarget.kind} id={peer.id} />}
         <button type="button" aria-label="Search conversation" aria-expanded={searchOpen}
           onClick={() => { setSearchOpen(!searchOpen); setResults(null); }} className={button}>{searchOpen ? <X className="size-5" /> : <Search className="size-5" />}</button>
       </header>
@@ -551,40 +596,63 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
         {results && <ul aria-label="Search results" className="mt-2 max-h-36 overflow-y-auto text-xs">
           {!results.length && <li className="py-2 text-slate-600">No matching messages.</li>}
           {results.map((result) => <li key={result.id} className="border-b border-slate-100 py-2">
-            <div className="font-semibold">{name(result.senderId, result.senderName)} · {day.format(new Date(result.createdAt))}</div>
-            <p className="break-words text-slate-600">{result.body}</p>
+            <button type="button" className="w-full rounded p-1 text-left hover:bg-sky-50 focus-visible:outline-sky-600" onClick={() => void jumpToMessage(result.id)}>
+              <span className="block font-semibold">{name(result.senderId, result.senderName)} · {day.format(new Date(result.createdAt))}</span>
+              <span className="block break-words text-slate-600">{isGroup ? displayGroupMentions(result.body) : result.body}</span>
+            </button>
           </li>)}
         </ul>}
+      </div>}
+
+      {!!pins.length && !unavailable && <section aria-label="Pinned messages" className="border-b border-sky-100 bg-sky-50 px-3 py-1.5 text-xs">
+        <div className="flex items-center gap-2">
+          <Pin aria-hidden className="size-4 shrink-0 text-sky-700" />
+          <button type="button" className="min-w-0 flex-1 truncate rounded p-1 text-left font-semibold text-sky-900 hover:bg-sky-100"
+            onClick={() => void jumpToMessage(pins[0].id)}>Pinned: {pins[0].preview}</button>
+          {pins.length > 1 && <button type="button" aria-expanded={pinsExpanded} className="shrink-0 rounded px-2 py-1 text-sky-800 hover:bg-sky-100"
+            onClick={() => setPinsExpanded(!pinsExpanded)}>{pinsExpanded ? "Hide pins" : "Show pins"}</button>}
+        </div>
+        {pinsExpanded && pins.length > 1 && <ul className="max-h-28 overflow-auto">
+          {pins.slice(1).map((pin) => <li key={pin.id}><button type="button" onClick={() => void jumpToMessage(pin.id)}
+            className="w-full truncate rounded p-1.5 text-left text-sky-900 hover:bg-sky-100">{pin.preview}</button></li>)}
+        </ul>}
+      </section>}
+      {viewingOlder && <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 py-1.5 text-xs">
+        <span>Viewing a message in context</span>
+        <button type="button" onClick={backToLatest} className="rounded px-2 py-1 font-semibold text-sky-800 hover:bg-sky-100">Back to latest</button>
       </div>}
 
       <div className="relative flex min-h-0 flex-1 bg-[#e5eef5] [background-image:radial-gradient(#91a9bc48_1px,transparent_1px)] [background-size:18px_18px]">
         <div ref={view} tabIndex={0} role="log" aria-label="Messages" aria-live="polite"
           onScroll={() => { const end = nearEnd(); setAtEnd(end); if (end) void markLatest(); }}
           className="min-h-0 w-full flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-3 sm:px-7">
-          {older && <button type="button" onClick={loadOlder} disabled={olderBusy} className="mx-auto block rounded-full bg-white px-3 py-1 text-xs font-semibold text-sky-800 shadow-sm">{olderBusy ? "Loading…" : "Load older messages"}</button>}
+          {!viewingOlder && older && <button type="button" onClick={loadOlder} disabled={olderBusy} className="mx-auto block rounded-full bg-white px-3 py-1 text-xs font-semibold text-sky-800 shadow-sm">{olderBusy ? "Loading…" : "Load older messages"}</button>}
           {!initialized && !error && <p className="py-4 text-center text-sm text-slate-700">Loading messages…</p>}
           {initialized && !messages.length && !error && <p className="mx-auto my-6 w-fit rounded-full bg-white/80 px-3 py-1 text-xs text-slate-600">No messages yet. Say hello!</p>}
-          {messages.map((message, index) => {
+          {shownMessages.map((message, index) => {
             const mine = message.senderId === viewerId;
             const date = day.format(new Date(message.createdAt));
-            const differentDay = index === 0 || day.format(new Date(messages[index - 1].createdAt)) !== date;
+            const differentDay = index === 0 || day.format(new Date(shownMessages[index - 1].createdAt)) !== date;
             const mineReaction = message.reactions.find((reaction) => reaction.memberId === viewerId)?.emoji;
             const actions = message.deletedAt || unavailable ? undefined : {
-              canForward: forwardTargets.length > 0, canEdit: mine && !message.forwarded, canDelete: mine,
+              canCopy: !message.attachment, canForward: !message.attachment && forwardTargets.length > 0, canEdit: mine && !message.forwarded && !message.attachment, canDelete: mine,
+              canPin: !isGroup || peer.group?.canManage, pinned: !!message.pinnedAt,
               reactions, activeReaction: mineReaction, busy,
             };
-            return <div key={message.id}>
+            return <div key={message.id} id={`chat-message-${message.id}`} tabIndex={-1} className={cn("rounded-xl outline-none", jumpTarget === message.id && "bg-sky-200/50 ring-2 ring-sky-600")}>
               {differentDay && <p className="mx-auto mt-3 mb-2 w-fit rounded-full bg-slate-600/90 px-2.5 py-1 text-[11px] font-semibold text-white">{date}</p>}
               <MessageActionArea actions={actions} onAction={(action) => runMessageAction(action, message)} className={cn("group relative w-fit max-w-[91%] rounded-2xl px-3 py-2 shadow-xs sm:max-w-[78%]",
                 mine ? "ml-auto rounded-br-sm bg-[#d7efff]" : "rounded-bl-sm bg-white")}>
                 {isGroup && !mine && <div className="mb-1 text-xs font-semibold text-indigo-800">{name(message.senderId, message.senderName)}</div>}
+                {isGroup && !message.deletedAt && message.mentionedUserIds?.includes(viewerId) && <p className="mb-1 text-xs font-semibold text-sky-800">Mentioned you</p>}
                 {message.forwarded && !message.deletedAt && <p className="mb-1 text-xs font-medium text-sky-800">Forwarded message</p>}
-                {message.replyTo && !message.deletedAt && <blockquote className="mb-1.5 max-w-full rounded-md border-l-2 border-sky-600 bg-sky-800/5 px-2 py-1 text-xs [overflow-wrap:anywhere]">
-                  <div className="font-semibold text-sky-800">{name(message.replyTo.senderId, message.replyTo.senderName)}</div>
-                  <div className="line-clamp-2 text-slate-600">{message.replyTo.deletedAt ? "Deleted message" : message.replyTo.body}</div>
-                </blockquote>}
+                {message.replyTo && !message.deletedAt && <button type="button" disabled={!!message.replyTo.deletedAt} onClick={() => message.replyTo && void jumpToMessage(message.replyTo.id)} className="mb-1.5 block max-w-full rounded-md border-l-2 border-sky-600 bg-sky-800/5 px-2 py-1 text-left text-xs [overflow-wrap:anywhere] hover:bg-sky-100 disabled:opacity-70">
+                  <span className="block font-semibold text-sky-800">{name(message.replyTo.senderId, message.replyTo.senderName)}</span>
+                  <span className="line-clamp-2 text-slate-600">{message.replyTo.deletedAt ? "Deleted message" : isGroup ? displayGroupMentions(message.replyTo.body) : message.replyTo.body}</span>
+                </button>}
                 <div className="flex min-w-0 items-start gap-1">
-                  <p className={cn("min-w-0 flex-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", message.deletedAt && "text-slate-500 italic")}>{message.deletedAt ? "Message deleted" : message.body}</p>
+                  {message.attachment && !message.deletedAt ? <ChatAttachmentView attachment={message.attachment} /> :
+                    <p className={cn("min-w-0 flex-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", message.deletedAt && "text-slate-500 italic")}>{message.deletedAt ? "Message deleted" : isGroup || message.forwarded ? displayGroupMentions(message.body) : message.body}</p>}
                   {actions && <MessageActionButton actions={actions} onAction={(action) => runMessageAction(action, message)} />}
                 </div>
                 {deleteTarget === message.id && !message.deletedAt && <div className="my-1 rounded-lg bg-white p-2 text-xs text-slate-700">
@@ -611,11 +679,11 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
             </div>;
           })}
         </div>
-        {!atEnd && <button type="button" aria-label="Jump to latest messages" className="absolute right-3 bottom-3 rounded-full border border-slate-200 bg-white p-2 text-sky-800 shadow"
+        {!viewingOlder && !atEnd && <button type="button" aria-label="Jump to latest messages" className="absolute right-3 bottom-3 rounded-full border border-slate-200 bg-white p-2 text-sky-800 shadow"
           onClick={() => { if (view.current) view.current.scrollTop = view.current.scrollHeight; void markLatest(); }}><ArrowDown className="size-4" /></button>}
       </div>
 
-      {forwards && !unavailable && <ForwardMessageDialog key={forwards.id} text={forwards.body} targets={forwardTargets}
+      {forwards && !unavailable && <ForwardMessageDialog key={forwards.id} text={isGroup || forwards.forwarded ? displayGroupMentions(forwards.body) : forwards.body} targets={forwardTargets}
         close={() => setForwards(undefined)} send={async ({ kind, id, name }) => {
           try {
             const result = await chatWrite("POST", {
@@ -632,6 +700,7 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
         }} />}
       {notice && <p role="status" className="border-t border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">{notice}</p>}
       {(error || actionError) && <p role="status" className="border-t border-slate-200 bg-white px-3 py-1.5 text-xs text-rose-700">{error || actionError}</p>}
+      {typing && !unavailable && !viewingOlder && <p role="status" className="bg-white px-3 py-1 text-xs text-slate-600">{isGroup ? "Someone is typing…" : `${peer.name} is typing…`}</p>}
       {!unavailable && <form onSubmit={send} className="border-t border-slate-200 bg-white p-2.5 sm:px-4">
         {composer && <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg bg-sky-50 px-2.5 py-1.5">
           <div className="min-w-0 flex-1 text-xs">
@@ -640,9 +709,18 @@ function Conversation({ viewerId, peer, teammates, conversations, onBack, refres
           </div>
           <button type="button" className={button} aria-label="Cancel reply or edit" onClick={() => { if (composer.action === "edit") setDraft(""); setComposer(undefined); }}><X className="size-4" /></button>
         </div>}
+        {isGroup && <GroupMentionPicker groupId={peer.id} viewerId={viewerId} draft={draft} setDraft={setDraft} textareaRef={textarea} disabled={busy} />}
         <div className="flex items-end gap-2">
+          <ChatAttachmentPicker target={navigationTarget} disabled={busy || !!composer} onError={setActionError} onSent={(message) => {
+            if (!mayRead.current) return;
+            backToLatest();
+            setMessages((old) => merge(old, [message]));
+            refresh();
+            refreshInbox();
+          }} />
           <textarea ref={textarea} aria-label="Write a message" rows={1} placeholder="Write a message…" maxLength={4000} value={draft} readOnly={busy}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { setDraft(e.target.value); announce(composer?.action !== "edit" && !!e.target.value.trim()); }}
+            onBlur={() => announce(false)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer:fine)").matches) {
                 e.preventDefault();
