@@ -1,41 +1,27 @@
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { readAuthorizedStoredFile } from "@/lib/file-storage";
 
-const INLINE_TYPES = new Set([
-  "application/pdf",
-  "text/plain",
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-]);
+const INLINE_TYPES = new Set(["application/pdf", "text/plain", "image/png", "image/jpeg", "image/gif", "image/webp"]);
+const privateHeaders = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
 
-/** Serves a StoredFile to signed-in users: /files/<id>/<name>. */
-export async function GET(
-  _req: Request,
-  ctx: { params: Promise<{ id: string; name: string }> },
-) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string; name: string }> }) {
+  const user = (await auth())?.user;
+  if (!user?.id) return new Response("Unauthorized", { status: 401, headers: privateHeaders });
   const { id } = await ctx.params;
-  const file = await prisma.storedFile.findUnique({ where: { id } });
-  if (!file) {
-    return new Response("File not found", { status: 404 });
-  }
+  const file = await readAuthorizedStoredFile(id, { id: user.id, role: user.role });
+  if (!file) return new Response("File not found", { status: 404, headers: privateHeaders });
 
-  // Only open known-safe types in the tab; anything else (HTML, SVG…) downloads
-  // so an uploaded file can't run script on this origin.
   const inline = INLINE_TYPES.has(file.contentType);
   return new Response(new Uint8Array(file.data), {
     headers: {
+      ...privateHeaders,
       "Content-Type": inline ? file.contentType : "application/octet-stream",
-      "Content-Length": String(file.size),
+      "Content-Length": String(file.data.byteLength),
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
-      "Cache-Control": "private, max-age=3600",
-      "X-Content-Type-Options": "nosniff",
     },
   });
 }

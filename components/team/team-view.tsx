@@ -36,6 +36,7 @@ export function TeamView({
   members,
   allProfiles,
   isAdmin,
+  canAssignProfiles,
   currentUserId,
 }: {
   teamName: string;
@@ -47,6 +48,7 @@ export function TeamView({
     country: string;
   }[];
   isAdmin: boolean;
+  canAssignProfiles: boolean;
   currentUserId: string;
 }) {
   const router = useRouter();
@@ -157,7 +159,7 @@ export function TeamView({
                   {isAdmin ? (
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        {m.role !== "INTERVIEWER" ? (
+                        {canAssignProfiles && m.role !== "INTERVIEWER" ? (
                           <button
                             type="button"
                             title="Assign profiles"
@@ -288,7 +290,7 @@ export function TeamView({
         />
       ) : null}
 
-      {assigning ? (
+      {canAssignProfiles && assigning ? (
         <AssignDialog
           member={assigning}
           allProfiles={allProfiles}

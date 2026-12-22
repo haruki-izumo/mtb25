@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { safeLoginCallback } from "@/lib/login-callback";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/";
+  const callbackUrl = safeLoginCallback(searchParams.get("callbackUrl"));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -25,11 +26,11 @@ export function LoginForm() {
         password,
         redirect: false,
       });
-      if (result?.error) {
-        setError("Invalid email or password");
+      if (!result?.ok || result.error) {
+        setError("Invalid email or password, or too many attempts. Try again later.");
         return;
       }
-      router.push(callbackUrl);
+      router.replace(callbackUrl);
       router.refresh();
     });
   }
@@ -46,7 +47,6 @@ export function LoginForm() {
           type="email"
           required
           autoComplete="email"
-          defaultValue="admin@example.com"
           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none ring-blue-600/30 focus:ring-2"
         />
       </div>
@@ -63,7 +63,6 @@ export function LoginForm() {
           type="password"
           required
           autoComplete="current-password"
-          defaultValue="password123"
           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none ring-blue-600/30 focus:ring-2"
         />
       </div>

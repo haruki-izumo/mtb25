@@ -31,3 +31,32 @@ export function validChatJsonMutation(request: Request) {
   return request.headers.get("x-member-chat") === "1" &&
     /^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "");
 }
+
+export async function readChatUploadBytes(request: Request, limit: number, timeoutMs: number): Promise<
+  { status: "ok"; bytes: Uint8Array<ArrayBuffer> } | { status: "large" | "bad" | "deadline" }
+> {
+  if (Number(request.headers.get("content-length")) > limit) return { status: "large" };
+  const reader = request.body?.getReader();
+  if (!reader) return { status: "bad" };
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener("abort", cancel, { once: true });
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    if (signal.aborted) { cancel(); return { status: "deadline" }; }
+    for (;;) {
+      const part = await reader.read();
+      if (signal.aborted) return { status: "deadline" };
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > limit) { cancel(); return { status: "large" }; }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { status: "ok", bytes };
+  } catch { return { status: signal.aborted ? "deadline" : "bad" }; }
+  finally { signal.removeEventListener("abort", cancel); reader.releaseLock(); }
+}

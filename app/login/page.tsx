@@ -5,7 +5,7 @@ import { LoginForm } from "@/components/auth/login-form";
 
 export default async function LoginPage() {
   const session = await auth();
-  if (session?.user) redirect("/");
+  if (session?.user?.id) redirect("/");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
@@ -16,9 +16,7 @@ export default async function LoginPage() {
             Sign in
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            Use your team email and password. Demo:{" "}
-            <span className="font-medium text-slate-700">admin@example.com</span>{" "}
-            / <span className="font-medium text-slate-700">password123</span>
+            Use your team email and password.
           </p>
         </div>
         <Suspense fallback={<div className="h-40 animate-pulse rounded-lg bg-slate-100" />}>

@@ -26,6 +26,7 @@ function resolveExistingSession(token: JWT) {
 
 const user = {
   id: "local-user",
+  sessionVersion: 0,
   email: "fixture@example.test",
   name: "Fixture",
   role: "INTERVIEWER" as const,
@@ -51,9 +52,17 @@ describe("verified session data", () => {
   it("does not accept stale session identity for a missing account", async () => {
     findUser.mockResolvedValue(null);
     const token = await resolveExistingSession({ id: "removed", email: user.email, role: "ADMIN" });
-    expect(token).toMatchObject({ id: undefined, error: "UserNotFound" });
-    expect(findUser).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      where: { email: user.email },
-    }));
+    expect(token).toBeNull();
+    expect(findUser).toHaveBeenCalledOnce();
+    expect(findUser).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "removed" } }));
+  });
+
+  it("rejects email-only cookies and invalidates earlier versions after changes", async () => {
+    await expect(resolveExistingSession({ email: user.email })).resolves.toBeNull();
+    expect(findUser).not.toHaveBeenCalled();
+    findUser.mockResolvedValue({ ...user, sessionVersion: 1 });
+    await expect(resolveExistingSession({ id: user.id, sessionVersion: 0 })).resolves.toBeNull();
+    await expect(resolveExistingSession({ id: user.id })).resolves.toBeNull();
+    await expect(resolveExistingSession({ id: user.id, sessionVersion: 1 })).resolves.toMatchObject({ id: user.id, role: user.role });
   });
 });

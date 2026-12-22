@@ -1,3 +1,4 @@
+import { admitChatUpload, fitsChatStorageQuota, releaseChatUpload } from "./chat-upload-limits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { changeChatMessage, getChatHistory, sendChatMessage } from "./member-chat";
@@ -83,11 +84,29 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("chat upgrades with Postgre
     expect(await readChatWindow(c,group(g),groupMsg.id)).toBeNull();
   });
 
+  it("admits one upload per member and counts attempts before uploads complete", async () => {
+    const now = new Date();
+    const lease = (await admitChatUpload(a, teamId, now))!;
+    expect(lease).toBeTruthy();
+    expect(await admitChatUpload(a, teamId, now)).toBeNull();
+    await releaseChatUpload(a, "stale");
+    expect(await admitChatUpload(a, teamId, now)).toBeNull();
+    await releaseChatUpload(a, lease);
+    for (let i=0; i<5; i++) {
+      const next = (await admitChatUpload(a, teamId, now))!;
+      expect(next).toBeTruthy();
+      await releaseChatUpload(a, next);
+    }
+    expect(await admitChatUpload(a, teamId, now)).toBeNull();
+    expect(await admitChatUpload(a, teamId, new Date(+now + 60_001))).toBeTruthy();
+  });
+
   it("keeps attachments private, excludes pre-join history, and removes bytes on deletion", async () => {
     const sent=await storeChatAttachment(a,direct(b),"fixture.png","image/png",png);
     if(sent.status!=="sent" || !sent.message.attachment) throw Error("missing fixture");
     const id=sent.message.attachment.id;
     expect(await getPrivateChatAttachment(b,id)).toMatchObject({contents:png});
+    expect(await fitsChatStorageQuota(prisma,a,teamId,1,{owner:png.length,team:png.length})).toBe(false);
     expect(await getPrivateChatAttachment(c,id)).toBeNull();
     expect(await getPrivateChatAttachment(outside,id)).toBeNull();
     expect(await storeChatAttachment(a,direct(outside),"fixture.png","image/png",png)).toEqual({status:"unavailable"});
@@ -96,6 +115,7 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("chat upgrades with Postgre
     await changeChatMessage(a,{peerId:b,messageId:sent.message.id,action:"delete"});
     expect(await getPrivateChatAttachment(b,id)).toBeNull();
     expect(await prisma.chatAttachment.findUnique({where:{id}})).toBeNull();
+    expect(await fitsChatStorageQuota(prisma,a,teamId,1,{owner:png.length,team:png.length})).toBe(true);
 
     const grouped=await storeChatAttachment(a,group(g),"private.png","image/png",png);
     if(grouped.status!=="sent" || !grouped.message.attachment) throw Error("missing group fixture");

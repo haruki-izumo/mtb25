@@ -1,4 +1,6 @@
-import type { Role } from "@prisma/client";
+import { profileAccessWhere } from "@/lib/access";
+import { assignableProfileInTeam, getTeamAdminScope } from "@/lib/team-admin-scope";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 const profileSelect = {
@@ -8,48 +10,32 @@ const profileSelect = {
   displayName: true,
 } as const;
 
-export async function getTeamPageData(userId: string, role: Role) {
+export async function getTeamPageData(userId: string) {
+  return prisma.$transaction(async (db) => {
+  const scope = await getTeamAdminScope(db, userId);
+  if (!scope) return { teamName: "Team", members: [], allProfiles: [], isAdmin: false, canAssignProfiles: false };
+  const { teamId, role, teamName, canAssignProfiles } = scope;
+  const isAdmin = role === "ADMIN";
   const interviewerScope = role === "INTERVIEWER";
-  const handledProfile = interviewerScope
-    ? { interviewerId: userId }
-    : undefined;
-
-  const team = await prisma.team.findFirst({
-    include: {
-      members: {
-        where: interviewerScope
-          ? {
-              OR: [
-                { id: userId },
-                { assignedProfiles: { some: handledProfile } },
-                { ownedProcesses: { some: { profile: handledProfile } } },
-              ],
-            }
-          : undefined,
-        orderBy: [{ role: "asc" }, { name: "asc" }],
-        include: {
-          assignedProfiles: {
-            where: handledProfile,
-            select: profileSelect,
-          },
-          interviewingProfiles: {
-            where: handledProfile,
-            select: profileSelect,
-          },
-        },
-      },
-    },
-  });
-
-  const allProfiles = await prisma.profile.findMany({
-    where: handledProfile,
-    select: profileSelect,
-    orderBy: { code: "asc" },
-  });
-
-  return {
-    teamName: team?.name ?? "Team",
-    members: (team?.members ?? []).map((m) => {
+  const handledProfile = { interviewerId: userId };
+  const memberVisibleProfile = profileAccessWhere(userId, role) ?? assignableProfileInTeam(teamId);
+  const [members, allProfiles] = await Promise.all([
+    db.user.findMany({
+      where: { teamId, ...(interviewerScope ? { OR: [
+        { id: userId }, { assignedProfiles: { some: handledProfile } },
+        { ownedProcesses: { some: { profile: handledProfile } } },
+      ] } : {}) },
+      orderBy: [{ role: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, email: true, role: true, avatarColor: true, timezone: true,
+        assignedProfiles: { where: memberVisibleProfile, select: profileSelect },
+        interviewingProfiles: { where: memberVisibleProfile, select: profileSelect } },
+    }),
+    canAssignProfiles ? db.profile.findMany({
+      where: assignableProfileInTeam(teamId), select: profileSelect, orderBy: { code: "asc" },
+    }) : Promise.resolve([]),
+  ]);
+  return { teamName, isAdmin, canAssignProfiles,
+    members: members.map((m) => {
       const profilesById = new Map<
         string,
         { id: string; code: string; country: string; displayName: string }
@@ -76,4 +62,5 @@ export async function getTeamPageData(userId: string, role: Role) {
     }),
     allProfiles,
   };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }

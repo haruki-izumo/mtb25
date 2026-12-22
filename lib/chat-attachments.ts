@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isEligiblePeer } from "@/lib/member-chat";
 import { membership } from "@/lib/group-chat";
 import { attachmentSelect } from "@/lib/chat-attachment-select";
+import { fitsChatStorageQuota, lockChatStorageQuota } from "@/lib/chat-upload-limits";
 import type { ChatAttachmentType } from "@/lib/chat-attachment-policy";
 
 export type AttachmentTarget = { kind: "direct" | "group"; id: string };
@@ -11,28 +12,30 @@ const selection = {
   sender: { select: { name: true } }, attachment: { select: attachmentSelect },
 } satisfies Prisma.ChatMessageSelect;
 
-async function mayUpload(db: Prisma.TransactionClient, viewerId: string, target: AttachmentTarget) {
-  return target.kind === "group" ? !!await membership(db, viewerId, target.id) : isEligiblePeer(db, viewerId, target.id);
+async function attachmentUploadTeam(db: Prisma.TransactionClient, viewerId: string, target: AttachmentTarget) {
+  if (target.kind === "group") return (await membership(db, viewerId, target.id))?.group.teamId ?? null;
+  if (!await isEligiblePeer(db, viewerId, target.id)) return null;
+  return (await db.user.findUnique({ where: { id: viewerId }, select: { teamId: true } }))?.teamId ?? null;
 }
 
-export function canUploadChatAttachment(viewerId: string, target: AttachmentTarget) {
-  return prisma.$transaction((db) => mayUpload(db, viewerId, target), { isolationLevel: "RepeatableRead" });
+export function chatAttachmentUploadTeam(viewerId: string, target: AttachmentTarget) {
+  return prisma.$transaction((db) => attachmentUploadTeam(db, viewerId, target), { isolationLevel: "RepeatableRead" });
 }
 
-export function storeChatAttachment(viewerId: string, target: AttachmentTarget, fileName: string, mimeType: ChatAttachmentType, contents: Uint8Array<ArrayBuffer>) {
+export function storeChatAttachment(viewerId: string, target: AttachmentTarget, fileName: string, mimeType: ChatAttachmentType, contents: Uint8Array<ArrayBuffer>, admittedTeam?: string) {
   return prisma.$transaction(async (db) => {
-    if (!await mayUpload(db, viewerId, target)) return { status: "unavailable" as const };
-    const count = await db.chatMessage.count({ where: {
-      senderId: viewerId, createdAt: { gte: new Date(Date.now() - 60_000) }, attachment: { isNot: null },
-    } });
-    if (count >= 6) return { status: "limited" as const };
+    const teamId = await attachmentUploadTeam(db, viewerId, target);
+    if (!teamId || (admittedTeam && admittedTeam !== teamId)) return { status: "unavailable" as const };
+    await lockChatStorageQuota(db, teamId);
+    if (!await fitsChatStorageQuota(db, viewerId, teamId, contents.byteLength)) return { status: "quota" as const };
+    if (await attachmentUploadTeam(db, viewerId, target) !== teamId) return { status: "unavailable" as const };
     const { sender, ...message } = await db.chatMessage.create({
       data: { senderId: viewerId, ...(target.kind === "group" ? { groupId: target.id } : { recipientId: target.id }),
-        body: fileName, attachment: { create: { fileName, mimeType, sizeBytes: contents.byteLength, contents } } },
+        body: fileName, attachment: { create: { fileName, mimeType, sizeBytes: contents.byteLength, contents, storageTeamId: teamId } } },
       select: selection,
     });
     return { status: "sent" as const, message: { ...message, senderName: sender.name, replyTo: null, reactions: [] } };
-  }, { isolationLevel: "Serializable" });
+  }, { isolationLevel: "ReadCommitted", maxWait: 1500, timeout: 5000 });
 }
 
 export function getPrivateChatAttachment(viewerId: string, id: string) {

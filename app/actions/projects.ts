@@ -367,28 +367,23 @@ export async function uploadProjectAttachment(formData: FormData) {
       return { ok: false as const, error: "File must be 12 MB or smaller" };
     }
 
-    const url = await saveStoredFile({
-      fileName: file.name,
-      contentType: file.type,
-      data: Buffer.from(await file.arrayBuffer()),
-    });
-
-    await prisma.projectAttachment.create({
-      data: {
-        projectId,
-        fileName: file.name,
-        url,
-        uploadedById: session.user.id,
-      },
-    });
-    await prisma.projectActivity.create({
-      data: {
-        projectId,
-        userId: session.user.id,
-        type: "FILE_UPLOAD",
-        message: `Uploaded ${file.name}`,
-      },
-    });
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const url = await prisma.$transaction(async (tx) => {
+      if (!await tx.project.findFirst({ where: { id: projectId, archivedAt: null }, select: { id: true } })) {
+        throw new Error("Project not found");
+      }
+      const next = await saveStoredFile({
+        fileName: file.name, contentType: file.type, data: bytes,
+        scope: { kind: "project", id: projectId, uploaderId: session.user.id },
+      }, tx);
+      await tx.projectAttachment.create({ data: {
+        projectId, fileName: file.name, url: next, uploadedById: session.user.id,
+      } });
+      await tx.projectActivity.create({ data: {
+        projectId, userId: session.user.id, type: "FILE_UPLOAD", message: `Uploaded ${file.name}`,
+      } });
+      return next;
+    }, { isolationLevel: "Serializable" });
 
     revalidateProjects(projectId);
     return { ok: true as const, url };

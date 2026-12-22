@@ -80,14 +80,16 @@ export async function changePassword(input: {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
+    select: { passwordHash: true, sessionVersion: true },
   });
   if (!user) throw new Error("User not found");
 
   const ok = await bcrypt.compare(parsed.currentPassword, user.passwordHash);
   if (!ok) throw new Error("Current password is incorrect");
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: await bcrypt.hash(parsed.newPassword, 10) },
+  const result = await prisma.user.updateMany({
+    where: { id: session.user.id, sessionVersion: user.sessionVersion },
+    data: { passwordHash: await bcrypt.hash(parsed.newPassword, 10), sessionVersion: { increment: 1 } },
   });
+  if (result.count !== 1) throw new Error("Your password changed in another session. Sign in again before trying again.");
 }

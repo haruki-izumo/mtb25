@@ -32,6 +32,7 @@ export async function assertCanAccessProfile(
   db: Pick<typeof prisma, "profile"> = prisma,
 ): Promise<void> {
   if (role === "ADMIN") return;
+  if (role !== "MEMBER") throw new Error("Forbidden: this action requires a member or admin");
 
   const assignment = await db.profile.findFirst({
     where: {

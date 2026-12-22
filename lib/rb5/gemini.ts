@@ -12,6 +12,7 @@ export async function chatCompletion(params: {
     const geminiModel = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
     const res = await fetch(url, {
+      signal: AbortSignal.timeout(35_000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -23,8 +24,8 @@ export async function chatCompletion(params: {
       }),
     });
     if (!res.ok) {
-      const body = await res.text();
-      const err = new Error(`Gemini error: ${res.status} ${body.slice(0, 300)}`);
+      await res.body?.cancel();
+      const err = new Error("AI provider request failed.");
       (err as Error & { status: number; code: string }).status = 502;
       (err as Error & { code: string }).code = "gemini";
       throw err;
@@ -41,6 +42,7 @@ export async function chatCompletion(params: {
   }
 
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    signal: AbortSignal.timeout(35_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -53,8 +55,8 @@ export async function chatCompletion(params: {
     }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    const err = new Error(`OpenAI error: ${res.status} ${body.slice(0, 300)}`);
+    await res.body?.cancel();
+    const err = new Error("AI provider request failed.");
     (err as Error & { status: number; code: string }).status = 502;
     (err as Error & { code: string }).code = "openai";
     throw err;

@@ -35,8 +35,8 @@ export default async function ProfilesPage({
   const [{ profiles, counts }, interviewers, assignableMembers] =
     await Promise.all([
       getProfilesList(session.user.id, session.user.role, { filter, q }),
-      session.user.role === "ADMIN" ? listInterviewers() : Promise.resolve([]),
-      session.user.role === "ADMIN" ? listAssignableMembers() : Promise.resolve([]),
+      session.user.role === "ADMIN" ? listInterviewers(session.user.id) : Promise.resolve([]),
+      session.user.role === "ADMIN" ? listAssignableMembers(session.user.id) : Promise.resolve([]),
     ]);
 
   const detailId = selectedId || profiles[0]?.id || null;
