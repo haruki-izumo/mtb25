@@ -22,7 +22,7 @@ export const chatSearchSchema = z.string().trim().min(2).max(100).refine((value)
 
 const memberSelect = { id: true, name: true } as const;
 const messageSelect = {
-  id: true, senderId: true, body: true, createdAt: true, readAt: true, editedAt: true, deletedAt: true,
+  id: true, senderId: true, body: true, forwarded: true, createdAt: true, readAt: true, editedAt: true, deletedAt: true,
   replyTo: { select: { id: true, senderId: true, body: true, deletedAt: true } },
   reactions: { select: { memberId: true, emoji: true }, orderBy: { memberId: "asc" } },
 } satisfies Prisma.ChatMessageSelect;
@@ -161,18 +161,29 @@ export async function searchChat(viewerId: string, peerId: string, term: string)
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
+export async function readForwardableDirectMessage(db: ChatDB, viewerId: string, peerId: string, id: string) {
+  if (!await isEligiblePeer(db, viewerId, peerId)) return null;
+  return db.chatMessage.findFirst({
+    where: { ...conversationWhere(viewerId, peerId), id, deletedAt: null },
+    select: { body: true },
+  });
+}
+
+export async function sendDirectMessageInTransaction(db: ChatDB, viewerId: string, input: z.infer<typeof sendMessageSchema>, forwarded = false) {
+  if (!await isEligiblePeer(db, viewerId, input.peerId)) return null;
+  if (input.replyToId && !await db.chatMessage.findFirst({
+    where: { AND: [conversationWhere(viewerId, input.peerId), { id: input.replyToId, deletedAt: null }] },
+    select: { id: true },
+  })) return null;
+  return summarize(await db.chatMessage.create({
+    data: { senderId: viewerId, recipientId: input.peerId, body: input.body, replyToId: input.replyToId, forwarded },
+    select: messageSelect,
+  }));
+}
+
 export async function sendChatMessage(viewerId: string, input: z.infer<typeof sendMessageSchema>) {
-  return prisma.$transaction(async (db) => {
-    if (!await isEligiblePeer(db, viewerId, input.peerId)) return null;
-    if (input.replyToId && !await db.chatMessage.findFirst({
-      where: { AND: [conversationWhere(viewerId, input.peerId), { id: input.replyToId, deletedAt: null }] },
-      select: { id: true },
-    })) return null;
-    return summarize(await db.chatMessage.create({
-      data: { senderId: viewerId, recipientId: input.peerId, body: input.body, replyToId: input.replyToId },
-      select: messageSelect,
-    }));
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  return prisma.$transaction((db) => sendDirectMessageInTransaction(db, viewerId, input),
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
 export async function changeChatMessage(viewerId: string, input: z.infer<typeof changeMessageSchema>) {
@@ -181,7 +192,7 @@ export async function changeChatMessage(viewerId: string, input: z.infer<typeof 
     if (!await isEligiblePeer(db, viewerId, peerId)) return null;
     const row = await db.chatMessage.findFirst({
       where: { AND: [conversationWhere(viewerId, peerId), { id: messageId, deletedAt: null }] },
-      select: { id: true, senderId: true, recipientId: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, createdAt: true, forwarded: true },
     });
     if (!row) return null;
     if (action === "read") {
@@ -197,6 +208,7 @@ export async function changeChatMessage(viewerId: string, input: z.infer<typeof 
     }
     if ((action === "edit" || action === "delete") && row.senderId !== viewerId) return null;
     if (action === "edit") {
+      if (row.forwarded) return null;
       await db.chatMessage.update({ where: { id: row.id }, data: { body: input.body, editedAt: new Date() } });
     } else if (action === "delete") {
       await db.chatReaction.deleteMany({ where: { messageId: row.id } });

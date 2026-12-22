@@ -1,0 +1,1 @@
+ALTER TABLE "ChatMessage" ADD COLUMN "forwarded" BOOLEAN NOT NULL DEFAULT false;

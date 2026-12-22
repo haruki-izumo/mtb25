@@ -34,7 +34,7 @@ type ChatDB = Prisma.TransactionClient;
 const member = { id: true, name: true } as const;
 const orderBy = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.ChatMessageOrderByWithRelationInput[];
 const selectMessage = {
-  id: true, senderId: true, body: true, createdAt: true, editedAt: true, deletedAt: true,
+  id: true, senderId: true, body: true, forwarded: true, createdAt: true, editedAt: true, deletedAt: true,
   sender: { select: { name: true } },
   replyTo: { select: { id: true, senderId: true, body: true, createdAt: true, deletedAt: true, sender: { select: { name: true } } } },
   reactions: { select: { memberId: true, emoji: true }, orderBy: { memberId: "asc" } },
@@ -183,19 +183,32 @@ export async function searchGroupChat(viewerId: string, groupId: string, term: s
   }, repeatable);
 }
 
-export async function sendGroupChatMessage(viewerId: string, input: { groupId: string; body: string; replyToId?: string }) {
-  return prisma.$transaction(async (db) => {
-    const access = await membership(db, viewerId, input.groupId);
-    if (!access) return null;
-    if (input.replyToId && !await db.chatMessage.findFirst({
-      where: { ...visibleTo(access.joinedAt, input.groupId), id: input.replyToId, deletedAt: null },
-      select: { id: true },
-    })) return null;
-    return serialize(await db.chatMessage.create({
-      data: { senderId: viewerId, groupId: input.groupId, body: input.body, replyToId: input.replyToId },
-      select: selectMessage,
-    }), access.joinedAt);
-  }, serializable);
+export async function readForwardableGroupMessage(db: ChatDB, viewerId: string, groupId: string, id: string) {
+  const access = await membership(db, viewerId, groupId);
+  if (!access) return null;
+  return db.chatMessage.findFirst({
+    where: { ...visibleTo(access.joinedAt, groupId), id, deletedAt: null },
+    select: { body: true },
+  });
+}
+
+type GroupMessageInput = { groupId: string; body: string; replyToId?: string };
+
+export async function sendGroupMessageInTransaction(db: ChatDB, viewerId: string, input: GroupMessageInput, forwarded = false) {
+  const access = await membership(db, viewerId, input.groupId);
+  if (!access) return null;
+  if (input.replyToId && !await db.chatMessage.findFirst({
+    where: { ...visibleTo(access.joinedAt, input.groupId), id: input.replyToId, deletedAt: null },
+    select: { id: true },
+  })) return null;
+  return serialize(await db.chatMessage.create({
+    data: { senderId: viewerId, groupId: input.groupId, body: input.body, replyToId: input.replyToId, forwarded },
+    select: selectMessage,
+  }), access.joinedAt);
+}
+
+export async function sendGroupChatMessage(viewerId: string, input: GroupMessageInput) {
+  return prisma.$transaction((db) => sendGroupMessageInTransaction(db, viewerId, input), serializable);
 }
 
 export async function changeGroupChat(viewerId: string, input: z.infer<typeof groupPatchSchema>) {
@@ -226,7 +239,7 @@ export async function changeGroupChat(viewerId: string, input: z.infer<typeof gr
     }
     const row = await db.chatMessage.findFirst({
       where: { ...visibleTo(access.joinedAt, groupId), id: input.messageId, deletedAt: null },
-      select: { id: true, senderId: true, createdAt: true },
+      select: { id: true, senderId: true, createdAt: true, forwarded: true },
     });
     if (!row) return null;
     if (action === "read") {
@@ -235,7 +248,7 @@ export async function changeGroupChat(viewerId: string, input: z.infer<typeof gr
         await db.chatGroupMember.update({ where: key, data: { readCreatedAt: row.createdAt, readMessageId: row.id } });
       }
     } else if (action === "edit" || action === "delete") {
-      if (row.senderId !== viewerId) return null;
+      if (row.senderId !== viewerId || (action === "edit" && row.forwarded)) return null;
       if (action === "edit") await db.chatMessage.update({ where: { id: row.id }, data: { body: input.body, editedAt: new Date() } });
       else {
         await db.chatReaction.deleteMany({ where: { messageId: row.id } });

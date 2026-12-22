@@ -219,6 +219,12 @@ the normal deployment. Installation and the in-app unread badge do not need
 VAPID configuration; background alerts do. Push delivery is best-effort and
 does not block message sends. The service worker never caches private content.
 
+Right-click a message (or use its three-dot button) to reply, copy its text,
+react, or forward it to another direct or group conversation. Forwarding shows
+the text and destination before sending. It creates a separate copy with a
+Forwarded message label and does not include the source sender, conversation,
+replies, or reactions. Deleting the original does not delete a forwarded copy.
+
 ### Follow-up queue
 
 Open **Follow-ups** to see due and overdue application steps, later follow-ups, upcoming booked interviews, and records missing a next step. Members see assigned profiles; designated interviewers can view, but not edit, their profiles' follow-up plans. Admins can view all profiles. To schedule a step, choose an eligible owner, write the action, and pick a calendar date. This is separate from application ownership and does not change bid totals. Marking a step done clears the plan; an open application returns to the missing-step list until another step is scheduled. Interview times and “today” use your account timezone. No messages or reminders are sent.
