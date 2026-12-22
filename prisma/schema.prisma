@@ -74,6 +74,9 @@ enum ApiKeyMode {
 }
 
 model User {
+  chatConversationMutes ChatConversationMute[]
+  chatTypingSent ChatTyping? @relation("TypingSender")
+  chatTypingReceived ChatTyping[] @relation("TypingPeer")
   id           String   @id @default(cuid())
   name         String
   email        String   @unique
@@ -115,6 +118,8 @@ model User {
 }
 
 model Team {
+  chatConversationMutes ChatConversationMute[]
+  chatTyping ChatTyping[]
   id      String @id @default(cuid())
   name    String
   members User[]
@@ -546,12 +551,15 @@ model StoredFile {
 }
 
 model ChatMessage {
+  attachment ChatAttachment?
+  mentionedUserIds String[] @default([])
   id          String   @id @default(cuid())
   senderId    String
   recipientId String?
   groupId     String?
   body        String   @db.VarChar(4000)
   forwarded   Boolean  @default(false)
+  pinnedAt    DateTime?
   createdAt   DateTime @default(now())
 
   readAt      DateTime?
@@ -586,6 +594,7 @@ model ChatReaction {
 }
 
 model ChatGroup {
+  chatTyping ChatTyping[]
   id        String @id @default(cuid())
   name      String @db.VarChar(80)
   teamId    String
@@ -693,4 +702,38 @@ model JobPostingFeedSync {
   lastSuccessAt DateTime?
   continuationCursor String?
   lastPartial Boolean @default(false)
+}
+
+model ChatAttachment {
+  id String @id @default(cuid())
+  messageId String @unique
+  fileName String @db.VarChar(180)
+  mimeType String @db.VarChar(30)
+  sizeBytes Int
+  contents Bytes
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model ChatConversationMute {
+  userId String
+  teamId String
+  kind String @db.VarChar(8)
+  conversationId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  @@id([userId, teamId, kind, conversationId])
+  @@index([teamId])
+}
+
+model ChatTyping {
+  userId String @id
+  teamId String
+  peerId String?
+  groupId String?
+  expiresAt DateTime @db.Timestamptz
+  user User @relation("TypingSender", fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  peer User? @relation("TypingPeer", fields: [peerId], references: [id], onDelete: Cascade)
+  group ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  @@index([groupId, expiresAt])
 }

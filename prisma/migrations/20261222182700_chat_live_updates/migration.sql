@@ -1,0 +1,9 @@
+CREATE TABLE "ChatTyping" (
+  "userId" TEXT PRIMARY KEY REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "teamId" TEXT NOT NULL REFERENCES "Team"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "peerId" TEXT REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "groupId" TEXT REFERENCES "ChatGroup"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "expiresAt" TIMESTAMPTZ NOT NULL,
+  CHECK (("peerId" IS NULL) <> ("groupId" IS NULL))
+);
+CREATE INDEX "ChatTyping_groupId_expiresAt_idx" ON "ChatTyping" ("groupId", "expiresAt");

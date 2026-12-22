@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { desktopPublicKey, sendChatDesktopPush } from "@/lib/chat-desktop";
+import { chatTypingSchema, readChatTyping, writeChatTyping } from "@/lib/chat-typing";
 import { auth } from "@/lib/auth";
 import { forwardChatMessage, forwardMessageSchema } from "@/lib/chat-forward";
 import {
@@ -53,13 +54,15 @@ export async function GET(request: Request) {
   }
   const history = isGroup ? await getGroupChatHistory(account.user.id, peer.data, before ?? undefined)
     : await getChatHistory(account.user.id, peer.data, before ?? undefined);
-  return history ? unchangedOrJson(request, history) : json({ error: "This conversation is unavailable." }, 404);
+  if (!history) return json({ error: "This conversation is unavailable." }, 404);
+  const typing = before ? 0 : await readChatTyping(account.user.id, peer.data, isGroup).catch(() => 0);
+  return unchangedOrJson(request, history, { "X-Chat-Typing-Ms": String(typing) });
 }
 
-function unchangedOrJson(request: Request, data: unknown) {
+function unchangedOrJson(request: Request, data: unknown, extraHeaders: Record<string, string> = {}) {
   const serialized = JSON.stringify(data);
   const etag = '"' + createHash("sha256").update(serialized).digest("base64url") + '"';
-  const headers = { "Cache-Control": "private, no-store", "Content-Type": "application/json", ETag: etag };
+  const headers = { "Cache-Control": "private, no-store", "Content-Type": "application/json", ETag: etag, ...extraHeaders };
   return request.headers.get("if-none-match") === etag
     ? new Response(null, { status: 304, headers })
     : new Response(serialized, { headers });
@@ -103,6 +106,11 @@ export async function POST(request: Request) {
   if (account.response) return account.response;
   const input = await readJson(request);
   try {
+    const typing = chatTypingSchema.safeParse(input);
+    if (typing.success) {
+      await writeChatTyping(account.user.id, typing.data);
+      return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
+    }
     const forwarded = forwardMessageSchema.safeParse(input);
     if (forwarded.success) {
       const message = await forwardChatMessage(account.user.id, forwarded.data);

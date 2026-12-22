@@ -1,3 +1,4 @@
+import { getChatMute, setChatMute } from "./chat-mute";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -127,6 +128,13 @@ describe.skipIf(!process.env.CHAT_TEST_DATABASE_URL)("desktop registration and d
     expect(targets.map((target) => target.endpoint).sort()).toEqual([fcm(alice), fcm(bob)].sort());
     expect(await countDesktopUnread(alice)).toBe(2);
     expect(await countDesktopUnread(uninvited)).toBe(0);
+    expect(await getChatMute(uninvited, { kind:"group", id:group.id })).toBeNull();
+    expect(await setChatMute(alice, { kind:"direct", id:sender }, true)).toBe(true);
+    expect(await pushTargets(direct.id)).toEqual([]);
+    expect(await countDesktopUnread(alice)).toBe(2);
+    expect(await setChatMute(alice, { kind:"group", id:group.id }, true)).toBe(true);
+    expect((await pushTargets(grouped.id)).map(target => target.endpoint)).toEqual([fcm(bob)]);
+    expect(await setChatMute(alice, { kind:"group", id:group.id }, false)).toBe(false);
     await changeChatMessage(alice, { action: "read", peerId: sender, messageId: direct.id });
     await changeGroupChat(alice, { action: "read", groupId: group.id, messageId: grouped.id });
     expect(await countDesktopUnread(alice)).toBe(0);
