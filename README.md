@@ -310,5 +310,16 @@ closed. Privately saved copies are not removed. To refresh even on days nobody
 visits the page, configure a scheduler to send a `POST /api/job-postings/sync`
 with `Authorization: Bearer <JOB_POSTING_SYNC_SECRET>`, using a random secret of
 at least 32 characters and storing it in the server and scheduler's secret
-settings. Never include the secret in a URL. An hourly or slower cadence is
-sufficient, and no separate scheduler is required for visit-driven refresh.
+settings. Never include the secret in a URL. For a Render Cron Job, use the app repository's production branch, a no-op
+build command (`true`), and `node scripts/refresh-job-feed.mjs` as the command.
+Set `JOB_POSTING_SYNC_URL` to the production HTTPS sync endpoint and provide the
+same secret as on the web service. A `*/30 * * * *` UTC trigger lets the database
+cooldown enforce at most one attempt per board per hour, including visit-driven
+refreshes. The cron only logs outcome counts. No separate scheduler is required
+if visit-driven refresh is enough. Sources with no successful import in two hours
+after an initial success are labeled stale; partial refreshes remain labeled separately.
+
+On Render, use `/api/ready` as the web service HTTP Health Check Path. Verify it
+returns HTTP 200 without a sign-in redirect before saving the setting. The route
+probes the required database without exposing connection details; `/api/health`
+remains a liveness check.

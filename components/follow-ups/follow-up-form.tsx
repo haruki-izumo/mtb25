@@ -5,8 +5,9 @@ import { saveApplicationFollowUp } from "@/app/actions/follow-ups";
 
 const control = "rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900";
 
-export function FollowUpForm({ applicationId, dueOn, note, ownerId, owners }: {
+export function FollowUpForm({ applicationId, revision, dueOn, note, ownerId, owners }: {
   applicationId: string;
+  revision: string;
   dueOn: string;
   note: string;
   ownerId: string;
@@ -23,6 +24,7 @@ export function FollowUpForm({ applicationId, dueOn, note, ownerId, owners }: {
       </summary>
       <form action={action} className="mt-3 grid gap-2 sm:grid-cols-2">
         <input type="hidden" name="applicationId" value={applicationId} />
+        <input type="hidden" name="revision" value={revision} />
         <label className="grid gap-1 text-xs font-medium text-slate-700 sm:col-span-2">
           Next step
           <input name="note" required maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
@@ -41,15 +43,17 @@ export function FollowUpForm({ applicationId, dueOn, note, ownerId, owners }: {
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          <button type="submit" name="operation" value="save" disabled={pending}
+          <button type="submit" name="operation" value="save" disabled={pending || state.refreshNeeded}
             className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50">
             {pending ? "Saving…" : "Save next step"}
           </button>
-          {dueOn && <button type="submit" name="operation" value="clear" formNoValidate disabled={pending}
+          {dueOn && <button type="submit" name="operation" value="clear" formNoValidate disabled={pending || state.refreshNeeded}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Mark step done
           </button>}
           {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
+          {state.refreshNeeded && <button type="button" onClick={() => window.location.reload()}
+            className="text-sm font-medium text-blue-800 underline">Reload latest follow-up</button>}
           {state.saved && <p role="status" className="text-sm text-emerald-700">Saved.</p>}
         </div>
       </form>
