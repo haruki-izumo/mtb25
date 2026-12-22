@@ -92,6 +92,20 @@ export function parseJobPostingForm(form: FormData): { data: JobPostingInput } |
   return { data: { title, company, location, sourceUrl, description, regions: marketIds } };
 }
 
-export const JOB_POSTING_FEED_SOURCE = "Jobicy";
+export const JOB_FEED_SOURCES = [
+  { name: "Jobicy", url: "https://jobicy.com" },
+  { name: "Himalayas", url: "https://himalayas.app" },
+  { name: "Remote OK", url: "https://remoteok.com" },
+] as const;
 export const JOB_POSTING_FEED_MIN_INTERVAL_MS = 60 * 60 * 1000;
 export const JOB_POSTING_FEED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Keep the feed, its detail endpoint, and imported save actions consistent.
+export function visibleImportedJobs(now = new Date()) {
+  return {
+    remoteVerified: true,
+    source: { in: JOB_FEED_SOURCES.map(({ name }) => name) },
+    lastSeenAt: { gte: new Date(now.getTime() - JOB_POSTING_FEED_RETENTION_MS) },
+    OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+  };
+}

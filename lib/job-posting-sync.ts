@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { fetchJobPostingFeed } from "@/lib/job-posting-feed";
+import { fetchJobPostingSource, type JobFeedSource } from "@/lib/job-posting-feed";
 import {
-  JOB_POSTING_FEED_MIN_INTERVAL_MS, JOB_POSTING_FEED_RETENTION_MS, JOB_POSTING_FEED_SOURCE,
+  JOB_POSTING_FEED_MIN_INTERVAL_MS, JOB_POSTING_FEED_RETENTION_MS, JOB_FEED_SOURCES,
 } from "@/lib/job-posting-rules";
 
 export function jobPostingFeedTimes(now = new Date()) {
@@ -11,33 +11,48 @@ export function jobPostingFeedTimes(now = new Date()) {
   };
 }
 
-export async function syncJobPostings(load = fetchJobPostingFeed, now = new Date()) {
+async function syncSource(source: JobFeedSource, now: Date, load: typeof fetchJobPostingSource) {
   const { freshSince, refreshBefore } = jobPostingFeedTimes(now);
-
-  // The conditional write claims a time slot atomically across app instances, then
-  // releases the connection before making HTTP requests. Failures still use a slot.
-  const claimed = await prisma.$executeRaw`
+  // One attempt per provider per hour across app instances, without holding
+  // a DB transaction open while requesting external pages.
+  const [claimed] = await prisma.$queryRaw<{ continuationCursor: string | null }[]>`
     INSERT INTO "JobPostingFeedSync" ("source", "lastAttemptAt")
-    VALUES (${JOB_POSTING_FEED_SOURCE}, ${now})
+    VALUES (${source}, ${now})
     ON CONFLICT ("source") DO UPDATE SET "lastAttemptAt" = EXCLUDED."lastAttemptAt"
     WHERE "JobPostingFeedSync"."lastAttemptAt" <= ${refreshBefore}
+    RETURNING "continuationCursor"
   `;
-  if (!claimed) return { status: "skipped" as const, count: 0 };
-  const jobs = await load();
-  await prisma.$transaction([
-    ...jobs.map(({ source, sourceId, ...details }) => prisma.importedJobPosting.upsert({
-      where: { source_sourceId: { source, sourceId } },
-      create: { source, sourceId, ...details, lastSeenAt: now },
-      update: { ...details, lastSeenAt: now },
-    })),
-    // Imported copies are a rolling feed; deleting old copies never touches anyone's saved jobs.
-    prisma.importedJobPosting.deleteMany({
-      where: { source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { lt: freshSince } },
-    }),
-    prisma.jobPostingFeedSync.update({
-      where: { source: JOB_POSTING_FEED_SOURCE }, data: { lastSuccessAt: now },
-    }),
-  ]);
+  if (!claimed) return { source, status: "skipped" as const, count: 0 };
+  try {
+    const { jobs, removedIds, cursor, partial } = await load(source, { now, cursor: claimed.continuationCursor });
+    for (let i = 0; i < jobs.length; i += 60) {
+      await prisma.$transaction(jobs.slice(i, i + 60).map(({ sourceId, ...details }) =>
+        prisma.importedJobPosting.upsert({
+          where: { source_sourceId: { source, sourceId } },
+          create: { ...details, source, sourceId, lastSeenAt: now, remoteVerified: true },
+          update: { ...details, source, lastSeenAt: now, remoteVerified: true },
+        })));
+    }
+    await prisma.$transaction([
+      // A rejected revision is hidden immediately. A source outage never
+      // purges another source's listings or touches private saved copies.
+      prisma.importedJobPosting.deleteMany({
+        where: { source, OR: [{ lastSeenAt: { lt: freshSince } }, { expiresAt: { lte: now } }, { sourceId: { in: removedIds } }] },
+      }),
+      prisma.jobPostingFeedSync.update({
+        where: { source },
+        data: { lastSuccessAt: now, continuationCursor: cursor, lastPartial: partial },
+      }),
+    ]);
+    return { source, status: partial ? "partial" as const : "synced" as const, count: jobs.length };
+  } catch {
+    // Don't log provider bodies or credentials.
+    console.error(`[job-posting-sync] Could not refresh ${source}.`);
+    return { source, status: "failed" as const, count: 0 };
+  }
+}
 
-  return { status: "synced" as const, count: jobs.length };
+export async function syncJobPostings(load = fetchJobPostingSource, now = new Date()) {
+  const sources = await Promise.all(JOB_FEED_SOURCES.map(({ name }) => syncSource(name, now, load)));
+  return { sources, count: sources.reduce((sum, item) => sum + item.count, 0) };
 }

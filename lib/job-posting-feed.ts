@@ -1,3 +1,4 @@
+import { JOB_POSTING_MARKETS, JOB_FEED_SOURCES, normalizeJobPostingUrl } from "./job-posting-rules";
 import { jobMetadata } from "./job-posting-discovery";
 
 export type JobFeedRegion = "US" | "EU" | "PH";
@@ -13,15 +14,9 @@ export type FeedJobPosting = ReturnType<typeof jobMetadata> & {
   regions: JobFeedRegion[];
   publishedAt: Date | null;
   fullDescription: string | null;
+  expiresAt: Date | null;
 };
 
-const MARKETS = [
-  ["US", "usa"],
-  ["EU", "europe"],
-  ["PH", "philippines"],
-] as const;
-const ENDPOINT = "https://jobicy.com/api/jobs";
-const ROWS_PER_MARKET = 50;
 const EU = new Set("austria belgium bulgaria croatia cyprus czechia denmark estonia finland france germany greece hungary ireland italy latvia lithuania luxembourg malta netherlands poland portugal romania slovakia slovenia spain sweden".split(" "));
 
 const entityText: Record<string, string> = {
@@ -30,7 +25,7 @@ const entityText: Record<string, string> = {
 
 function plainText(value: unknown, limit: number): string {
   if (typeof value !== "string") return "";
-  return value.slice(0, 40_000)
+  return value.slice(0, 40_000).replace(/\0/g, "")
     .replace(/<[^>]*>/g, " ")
     .replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (entity, code: string) => entityText[code] ?? entity)
     .replace(/\s+/gu, " ").trim().slice(0, limit);
@@ -40,7 +35,7 @@ const FULL_DESCRIPTION_LIMIT = 40_000;
 
 export function plainJobDescription(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
-  const text = value.slice(0, 180_000)
+  const text = value.slice(0, 180_000).replace(/\0/g, "")
     .replace(/<(script|style|template|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<li\b[^>]*>/gi, "\n• ")
@@ -64,82 +59,181 @@ export function plainJobDescription(value: unknown): string | null {
   return text;
 }
 
-function normalizedLocations(location: string): string[] {
-  return location.toLowerCase().split(/[,;|\/]/).map((part) => part.trim());
+export type JobFeedSource = typeof JOB_FEED_SOURCES[number]["name"];
+type Row = Record<string, unknown>;
+type Options = { request?: typeof fetch; now?: Date; cursor?: string | null };
+type Page = { rows: Row[]; next: string | null };
+type Result = { jobs: FeedJobPosting[]; removedIds: string[]; cursor: string | null; partial: boolean };
+const DAY = 86_400_000;
+
+function advertisedRegions(location: string): JobFeedRegion[] {
+  const values = location.toLowerCase().split(/[,;|\/]/)
+    .map((part) => part.trim().replace(/^(?:remote\s*[-–:]\s*|remote\s*\(\s*)|\)\s*$|\s+only$/g, "").trim());
+  if (values.some((v) => /^(?:anywhere(?: in the world)?|worldwide|global)$/.test(v))) return ["US", "EU", "PH"];
+  return JOB_POSTING_MARKETS.map(({ id }) => id).filter((region) => values.some((v) => {
+    if (region === "US") return /^(?:usa|us|u\.s\.?|united states|united states of america)$/.test(v);
+    if (region === "PH") return /^(?:philippines|the philippines|ph)$/.test(v);
+    return EU.has(v) || /^(?:eu|europe|european union|czech republic|the netherlands)$/.test(v);
+  }));
 }
 
 export function matchesJobicyMarket(location: string, region: JobFeedRegion): boolean {
-  const values = normalizedLocations(location);
-  if (values.some((value) => /^(?:anywhere|worldwide|global)$/.test(value))) return true;
-  if (region === "US") return values.some((value) => /^(?:usa|us|united states|united states of america)$/.test(value));
-  if (region === "EU") return values.some((value) => EU.has(value) || /^(?:eu|europe|european union|czech republic|the netherlands)$/.test(value));
-  // Jobicy's Philippines filter returns broadly advertised APAC roles too.
-  // They are discovery leads, not proof that every APAC country qualifies.
-  return values.some((value) => /^(?:philippines|the philippines|ph|apac|asia pacific|asia-pacific)$/.test(value));
+  return advertisedRegions(location).includes(region);
 }
 
-function parseFeed(payload: unknown, region: JobFeedRegion): FeedJobPosting[] {
-  if (typeof payload !== "object" || payload === null || !("jobs" in payload) ||
-      !Array.isArray(payload.jobs) || ("success" in payload && payload.success === false)) {
-    throw new Error("Jobicy returned an invalid feed");
+function asRow(raw: unknown): raw is Row {
+  return !!raw && typeof raw === "object" && !Array.isArray(raw);
+}
+
+function toDate(value: unknown): Date | null {
+  const date = typeof value === "number" ? new Date(value * 1000)
+    : typeof value === "string" && value.trim()
+      ? new Date(value.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, "$1T$2Z"))
+      : null;
+  return date && Number.isFinite(date.getTime()) ? date : null;
+}
+
+function sourceLink(value: unknown, source: JobFeedSource): string | null {
+  const clean = typeof value === "string" && normalizeJobPostingUrl(value);
+  if (!clean || !clean.startsWith("https://")) return null;
+  const url = new URL(clean);
+  if (url.port || url.username || url.password) return null;
+  if (source === "Jobicy" && (url.hostname !== "jobicy.com" || !/^\/jobs\/[^/]+\/?$/.test(url.pathname))) return null;
+  if (source === "Himalayas" && (url.hostname !== "himalayas.app" || !/^\/companies\/[^/]+\/jobs\/[^/]+\/?$/.test(url.pathname))) return null;
+  if (source === "Remote OK" && (url.hostname !== "remoteok.com" || !/^\/remote-jobs\/[^/]+\/?$/.test(url.pathname))) return null;
+  return source === "Jobicy" ? clean : new URL(String(value).trim()).href;
+}
+
+function explicitlyNotRemote(raw: Row, title: string, location: string, text: string): boolean {
+  if (raw.remote === false || raw.isRemote === false || raw.isHybrid === true || raw.hybrid === true) return true;
+  const labels = [title, location, raw.workplaceType, raw.workplace, raw.workMode].filter((v) => typeof v === "string").join(" ");
+  if (/\b(?:hybrid|on[ -]site|in[ -]office|in[ -]person)\b/i.test(labels)) return true;
+  // Catch explicit policies without rejecting remote roles that say "no office"
+  // or mention, for example, on-site customer equipment or optional retreats.
+  return /(?:^|[\n.!?•])\s*(?:(?:work(?:place| model| arrangement| location)?|location)\s*:\s*)?(?:hybrid|on[ -]site|in[ -]office)\b(?!\s+(?:cloud|system|equipment|customer|experience|training|optional))|\b(?:this (?:role|position|job) is (?:a )?(?:hybrid|on[ -]site|in[ -]office)|not (?:a )?remote (?:role|position|job)|(?:fully )?remote (?:work )?is not (?:allowed|available)|(?:must|required to) (?:work|be|report) (?:on[ -]site|in (?:the |our |an )?office)|(?:\d|one|two|three|four|five) days? (?:a week )?in (?:the |our |an )?office)\b/im.test(text);
+}
+
+function normalizeRaw(raw: Row, source: JobFeedSource, now: Date): { id: string | null; job: FeedJobPosting | null } {
+  const hj = source === "Himalayas";
+  const rok = source === "Remote OK";
+  const sourceUrl = sourceLink(hj ? raw.applicationLink : raw.url, source);
+  const guid = hj && (sourceLink(raw.guid, source) || sourceUrl);
+  const id = hj ? guid ? new URL(guid).pathname.replace(/\/$/, "") : null
+    : rok ? (typeof raw.id === "string" && /^\d{1,20}$/.test(raw.id) ? raw.id : null)
+    : typeof raw.id === "number" && Number.isSafeInteger(raw.id) && raw.id > 0 ? String(raw.id) : null;
+  const title = plainText(hj ? raw.title : rok ? raw.position : raw.jobTitle, 160);
+  const company = plainText(rok ? raw.company : raw.companyName, 160);
+  const tzRestricted = Array.isArray(raw.timezoneRestrictions) && raw.timezoneRestrictions.length > 0;
+  let locations = hj && Array.isArray(raw.locationRestrictions) && raw.locationRestrictions.every((v) => typeof v === "string")
+    ? raw.locationRestrictions.join(", ") || (tzRestricted ? "" : "Worldwide")
+    : rok ? raw.location : raw.jobGeo;
+  locations = plainText(locations, 12_000);
+  const location = String(locations);
+  const fullDescription = plainJobDescription(hj || rok ? raw.description : raw.jobDescription);
+  const description = plainText(hj ? raw.excerpt : rok ? fullDescription : raw.jobExcerpt, 2000);
+  const publishedAt = toDate(rok ? raw.date : raw.pubDate);
+  const expiresAt = toDate(raw.expiryDate);
+  const regions = advertisedRegions(location);
+  if (!id || !sourceUrl || !title || !company || !publishedAt || !regions.length ||
+    (expiresAt && expiresAt <= now) || explicitlyNotRemote(raw, title, location, fullDescription ?? description)) {
+    return { id, job: null };
   }
-  return payload.jobs.slice(0, ROWS_PER_MARKET).flatMap((raw): FeedJobPosting[] => {
-    if (!raw || typeof raw !== "object" || !Number.isSafeInteger(raw.id) || raw.id <= 0 ||
-        typeof raw.url !== "string" || raw.url.length > 2000) return [];
-    let url: URL;
-    try { url = new URL(raw.url); } catch { return []; }
-    if (url.protocol !== "https:" || url.port || url.username || url.password ||
-        url.hostname !== "jobicy.com" || !url.pathname.startsWith("/jobs/")) return [];
-    url.search = "";
-    url.hash = "";
-    const title = plainText(raw.jobTitle, 160);
-    const company = plainText(raw.companyName, 160);
-    const location = plainText(raw.jobGeo, 240);
-    if (!title || !company || !matchesJobicyMarket(location, region)) return [];
-    const dateString = typeof raw.pubDate === "string" ? raw.pubDate : "";
-    const date = new Date(dateString.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, "$1T$2Z"));
-    return [{
-      ...jobMetadata(raw),
-      fullDescription: plainJobDescription(raw.jobDescription),
-      source: "Jobicy", sourceId: String(raw.id), title, company, sourceUrl: url.href,
-      location, description: plainText(raw.jobExcerpt, 2000),
-      regions: [region], publishedAt: Number.isFinite(date.getTime()) ? date : null,
-    }];
+  const period = typeof raw.salaryPeriod === "string" ? raw.salaryPeriod.toLowerCase() : "";
+  const salaryPeriod = ({ annual: "yearly", year: "yearly", month: "monthly", week: "weekly", day: "daily", hour: "hourly" } as Record<string, string>)[period] ?? period;
+  const displayLocation = location.length > 195 ? location.slice(0, 192).trimEnd() + "…" : location;
+  return { id, job: {
+    ...jobMetadata(hj ? { jobType: [raw.employmentType], salaryMin: raw.minSalary, salaryMax: raw.maxSalary, salaryCurrency: raw.currency, salaryPeriod }
+      : rok ? {} : { ...raw, salaryPeriod }),
+    source, sourceId: id, title, company, location: (displayLocation + (tzRestricted ? " · Timezone restrictions apply" : "")).slice(0, 238),
+    sourceUrl, description, fullDescription, regions, publishedAt, expiresAt,
+  } };
+}
+
+async function bodyText(url: URL, request: typeof fetch, timeout: AbortSignal, accept: string, key?: string) {
+  const response = await request(url, {
+    signal: AbortSignal.any([timeout, AbortSignal.timeout(8_000)]), redirect: "error", cache: "no-store",
+    headers: { Accept: accept, ...(key ? { Authorization: "Bearer " + key } : {}) },
   });
+  if (!response.ok) throw new Error(`Feed returned HTTP ${response.status}`);
+  const limit = 5_000_000;
+  if (Number(response.headers.get("content-length")) > limit || !response.body) {
+    await response.body?.cancel();
+    throw new Error("Missing or oversized feed");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return text + decoder.decode();
+      total += value.byteLength;
+      if (total > limit) { await reader.cancel(); throw new Error("Oversized feed"); }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally { reader.releaseLock(); }
 }
 
-export async function fetchJobPostingFeed(
-  request: typeof fetch = fetch,
-  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-): Promise<FeedJobPosting[]> {
-  const batches: FeedJobPosting[][] = [];
-  let previousStartedAt: number | undefined;
-  for (const [region, geo] of MARKETS) {
-    // Jobicy caps requests across regions at one per second per public IP.
-    if (previousStartedAt !== undefined) {
-      const ms = 1_150 - (Date.now() - previousStartedAt);
-      if (ms > 0) await pause(ms);
+async function getPage(source: JobFeedSource, cursor: string | null, request: typeof fetch, timeout: AbortSignal): Promise<Page> {
+  const url = source === "Jobicy" ? new URL("https://jobicy.com/api/jobs?count=100")
+    : source === "Himalayas" ? new URL("https://himalayas.app/jobs/api?limit=20") : new URL("https://remoteok.com/api");
+  if (cursor) url.searchParams.set("cursor", cursor);
+  const body = await bodyText(url, request, timeout, "application/json",
+    source === "Himalayas" ? process.env.HIMALAYAS_API_KEY?.trim() : undefined);
+  const page: unknown = JSON.parse(body);
+  if (source === "Remote OK" && Array.isArray(page) && asRow(page[0]) && typeof page[0].legal === "string") {
+    return { rows: page.slice(1).filter(asRow), next: null };
+  }
+  if (!asRow(page) || !Array.isArray(page.jobs) || page.success === false) throw new Error("Invalid job feed");
+  const next = page.nextCursor;
+  if ((next != null && (typeof next !== "string" || !next || next.length > 2048)) ||
+      (page.hasMore === true && !next)) throw new Error("Invalid feed cursor");
+  return { rows: page.jobs.filter(asRow), next: typeof next === "string" ? next : null };
+}
+
+export async function fetchJobPostingSource(source: JobFeedSource, options: Options = {}): Promise<Result> {
+  const { request = fetch, now = new Date() } = options;
+  const recent = now.getTime() - 7 * DAY;
+  const timeout = AbortSignal.timeout(45_000);
+  const jobs = new Map<string, FeedJobPosting>();
+  const removedIds = new Set<string>();
+  let partial = false;
+  // Refresh the newest listings first; use remaining pages for a rolling
+  // Himalayas backfill, rather than recrawling the entire historical archive.
+  async function walk(start: string | null, maximum: number) {
+    let cursor = start;
+    const visited = new Set<string>();
+    for (let i = 0; i < maximum; i++) {
+      if (cursor) visited.add(cursor);
+      let page: Page;
+      try { page = await getPage(source, cursor, request, timeout); }
+      catch (error) {
+        if (jobs.size === 0 && removedIds.size === 0 && i === 0 && !start) throw error;
+        partial = true;
+        return { cursor: error instanceof Error && error.message.endsWith("HTTP 400") ? null : cursor, failed: true };
+      }
+      for (const raw of page.rows) {
+        const date = toDate(raw.pubDate);
+        if (source === "Himalayas" && date && date.getTime() < recent) continue;
+        const { id, job } = normalizeRaw(raw, source, now);
+        if (job) { jobs.set(job.sourceId, job); removedIds.delete(job.sourceId); }
+        else if (id && !jobs.has(id)) removedIds.add(id);
+      }
+      if (!page.next || !page.rows.length || (source === "Himalayas" &&
+        page.rows.every((row) => (toDate(row.pubDate)?.getTime() ?? recent) < recent))) return { cursor: null, failed: false };
+      if (visited.has(page.next)) throw new Error("Repeated job feed cursor");
+      cursor = page.next;
     }
-    previousStartedAt = Date.now();
-    const url = new URL(ENDPOINT);
-    url.searchParams.set("count", String(ROWS_PER_MARKET));
-    url.searchParams.set("geo", geo);
-    const response = await request(url, {
-      signal: AbortSignal.timeout(12_000), redirect: "error", cache: "no-store",
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error(`Jobicy feed for ${region} returned HTTP ${response.status}`);
-    const declaredLength = Number(response.headers.get("content-length"));
-    if (declaredLength > 4_000_000) throw new Error("Jobicy feed exceeded size limit");
-    const body = await response.text();
-    if (body.length > 4_000_000) throw new Error("Jobicy feed exceeded size limit");
-    batches.push(parseFeed(JSON.parse(body) as unknown, region));
+    return { cursor, failed: false };
   }
-  const unique = new Map<string, FeedJobPosting>();
-  for (const row of batches.flat()) {
-    const existing = unique.get(row.sourceId);
-    if (existing) existing.regions = Array.from(new Set([...existing.regions, ...row.regions]));
-    else unique.set(row.sourceId, row);
+  const front = await walk(null, source === "Himalayas" ? 6 : 32);
+  let cursor: string | null = null;
+  if (source === "Himalayas" && !front.failed && front.cursor) {
+    const back = await walk(options.cursor || front.cursor, 14);
+    cursor = back.cursor;
+  } else if (source === "Himalayas" && front.failed) {
+    cursor = options.cursor ?? null;
   }
-  return [...unique.values()];
+  return { jobs: [...jobs.values()], removedIds: [...removedIds], cursor, partial: partial || !!(source === "Jobicy" && front.cursor) };
 }
