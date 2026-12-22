@@ -56,6 +56,33 @@ describe("job posting actions", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
+  it("keeps Applied when editing details or removing URL tracking parameters", async () => {
+    const values = form();
+    values.set("title", "Senior Developer");
+    values.set("sourceUrl", "https://EXAMPLE.test:443/jobs/123?utm_campaign=new");
+    updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(saveJobPosting("ownjob", {}, values)).resolves.toHaveProperty("notice");
+    expect(updateMany).toHaveBeenCalledOnce();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { ownerId: "viewer", id: "ownjob", sourceUrl: "https://example.test/jobs/123" },
+      data: expect.objectContaining({ title: "Senior Developer" }),
+    });
+    expect(updateMany.mock.calls[0][0].data).not.toHaveProperty("markedAppliedAt");
+  });
+
+  it("clears Applied in the same update when replacing the job URL", async () => {
+    const values = form();
+    values.set("sourceUrl", "https://example.test/jobs/456?utm_source=email");
+    const sourceUrl = "https://example.test/jobs/456";
+    updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    await expect(saveJobPosting("ownjob", {}, values)).resolves.toHaveProperty("notice");
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenNthCalledWith(2, {
+      where: { ownerId: "viewer", id: "ownjob", sourceUrl: { not: sourceUrl } },
+      data: expect.objectContaining({ sourceUrl, markedAppliedAt: null, fullDescription: null }),
+    });
+  });
+
   it("scopes edits and deletes to the signed-in owner, including for admins", async () => {
     updateMany.mockResolvedValue({ count: 0 });
     deleteMany.mockResolvedValue({ count: 0 });

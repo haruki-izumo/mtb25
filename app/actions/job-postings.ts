@@ -25,7 +25,7 @@ export async function saveJobPosting(id: string | null, previous: FormState, for
       });
       const replaced = updated.count ? updated : await prisma.savedJobPosting.updateMany({
         where: { ownerId: user.id, id, sourceUrl: { not: result.data.sourceUrl } },
-        data: { ...result.data, ...EMPTY_JOB_METADATA, fullDescription: null },
+        data: { ...result.data, ...EMPTY_JOB_METADATA, fullDescription: null, markedAppliedAt: null },
       });
       if (!replaced.count) return { error: "This saved posting is no longer available." };
     } else {

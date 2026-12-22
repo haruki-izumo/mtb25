@@ -110,22 +110,23 @@ describe.skipIf(!url)("follow-up queue data and actions on PostgreSQL", () => {
 
   it("rejects unauthorized writes and keeps the original application owner unchanged", async () => {
     const { saveApplicationFollowUp } = await import("@/app/actions/follow-ups");
-    const form = (id: string, ownerId: string, dueOn = "2026-12-18", operation = "save") => {
+    const form = async (id: string, ownerId: string, dueOn = "2026-12-18", operation = "save") => {
+      const { updatedAt } = await db.application.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
       const data = new FormData();
-      for (const [key, value] of Object.entries({ applicationId: id, operation, dueOn, ownerId, note: "Contact recruiter" })) data.set(key, value);
+      for (const [key, value] of Object.entries({ applicationId: id, operation, dueOn, ownerId, note: "Contact recruiter", revision: updatedAt.toISOString() })) data.set(key, value);
       return data;
     };
     auth.user = { id: interviewer, role: "INTERVIEWER" };
-    expect((await saveApplicationFollowUp({}, form(due, teammate))).error).toMatch(/not edit/);
+    expect((await saveApplicationFollowUp({}, await form(due, teammate))).error).toMatch(/not edit/);
     auth.user = { id: member, role: "MEMBER" };
-    expect((await saveApplicationFollowUp({}, form(outside, outsider))).error).toMatch(/no longer available/);
-    expect((await saveApplicationFollowUp({}, form(due, outsider))).error).toMatch(/no longer available/);
-    expect((await saveApplicationFollowUp({}, form(due, teammate, "2026-02-30"))).error).toMatch(/real calendar/);
-    expect(await saveApplicationFollowUp({}, form(due, teammate))).toEqual({ saved: true });
+    expect((await saveApplicationFollowUp({}, await form(outside, outsider))).error).toMatch(/no longer available/);
+    expect((await saveApplicationFollowUp({}, await form(due, outsider))).error).toMatch(/no longer available/);
+    expect((await saveApplicationFollowUp({}, await form(due, teammate, "2026-02-30"))).error).toMatch(/real calendar/);
+    expect(await saveApplicationFollowUp({}, await form(due, teammate))).toEqual({ saved: true });
     expect(await db.application.findUnique({ where: { id: due }, select: { ownerId: true, followUpOwnerId: true } }))
       .toEqual({ ownerId: member, followUpOwnerId: teammate });
-    expect(await saveApplicationFollowUp({}, form(missing, teammate))).toEqual({ saved: true });
-    expect(await saveApplicationFollowUp({}, form(missing, teammate, "", "clear"))).toEqual({ saved: true });
+    expect(await saveApplicationFollowUp({}, await form(missing, teammate))).toEqual({ saved: true });
+    expect(await saveApplicationFollowUp({}, await form(missing, teammate, "", "clear"))).toEqual({ saved: true });
     expect(await db.application.findUnique({ where: { id: missing }, select: {
       ownerId: true, followUpOwnerId: true, followUpDueOn: true, followUpNote: true,
     } })).toEqual({ ownerId: null, followUpOwnerId: null, followUpDueOn: null, followUpNote: null });
@@ -134,4 +135,33 @@ describe.skipIf(!url)("follow-up queue data and actions on PostgreSQL", () => {
     const scheduled = await getFollowUpQueue({ user, tab: "scheduled", now });
     expect(scheduled.applications.items.find((row) => row.id === due)?.followUpOwner).toBeNull();
   });
+
+  it("allows only one parallel save and refuses to complete a newer follow-up from a stale tab", async () => {
+    const { getFollowUpQueue } = await import("./follow-up-data");
+    const { saveApplicationFollowUp } = await import("@/app/actions/follow-ups");
+    auth.user = { id: member, role: "MEMBER" };
+    const read = async () => (await getFollowUpQueue({ user, tab: "scheduled", now }))
+      .applications.items.find((row) => row.id === tomorrow)!;
+    const before = await read();
+    const submit = (revision: string, note: string, operation = "save") => {
+      const data = new FormData();
+      for (const [key, value] of Object.entries({
+        applicationId: tomorrow, operation, dueOn: "2026-12-18", ownerId: member, note, revision,
+      })) data.set(key, value);
+      return saveApplicationFollowUp({}, data);
+    };
+
+    const revision = before.updatedAt.toISOString();
+    const saves = await Promise.all([submit(revision, "First editor"), submit(revision, "Second editor")]);
+    expect(saves.filter((result) => result.saved)).toHaveLength(1);
+    expect(saves.filter((result) => result.refreshNeeded)).toHaveLength(1);
+    expect(await submit(revision, "", "clear")).toHaveProperty("refreshNeeded", true);
+    expect(await submit("", "Old tab without a revision")).toHaveProperty("refreshNeeded", true);
+    const latest = await read();
+    expect(latest.followUpNote).toBe(saves[0].saved ? "First editor" : "Second editor");
+    expect(latest.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+    expect(await submit(latest.updatedAt.toISOString(), "", "clear")).toEqual({ saved: true });
+    expect((await db.application.findUniqueOrThrow({ where: { id: tomorrow } })).followUpNote).toBeNull();
+  });
+
 });

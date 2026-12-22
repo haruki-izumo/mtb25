@@ -12,6 +12,7 @@ import {
   getJobPostingPagination, jobPostingsHref, normalizeJobPostingUrl, parseJobPostingMarket, parseJobPostingPage, parseJobPostingView,
   type JobPostingMarket, type JobPostingView, visibleImportedJobs,
 } from "@/lib/job-posting-rules";
+import { jobFeedFreshness } from "@/lib/job-feed-freshness";
 import { jobPostingFeedTimes, syncJobPostings } from "@/lib/job-posting-sync";
 import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
@@ -101,10 +102,14 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
               {JOB_FEED_SOURCES.map(({ name, url }) => {
                 const state = bySource.get(name);
                 const date = state?.lastSuccessAt?.toISOString();
+                const freshness = jobFeedFreshness(state, now);
                 return <li key={name}>
                   <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-800 underline">{name}</a>
-                  {" · "}{date ? <time dateTime={date}>{date.slice(0, 16).replace("T", " ")} UTC</time> : "Not imported yet"}
-                  {state?.lastPartial ? " (partial refresh)" : ""}
+                  {" · "}{date ? <>Updated <time dateTime={date}>{date.slice(0, 16).replace("T", " ")} UTC</time></> : "Not imported yet"}
+                  {freshness.partial && " · Partial refresh"}
+                  {freshness.stale && <span className="font-medium text-amber-900"> · Stale</span>}
+                  {freshness.refreshing && " · Refreshing"}
+                  {freshness.incomplete && " · Last attempt did not complete"}
                 </li>;
               })}
             </ul>

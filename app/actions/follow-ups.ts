@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_FOLLOW_UP_STATUSES, parseFollowUpDate } from "@/lib/follow-up-rules";
 
-type FormState = { error?: string; saved?: boolean };
+type FormState = { error?: string; saved?: boolean; refreshNeeded?: boolean };
 
 const fields = z.object({
   applicationId: z.string().min(1).max(128),
@@ -20,6 +20,10 @@ const fields = z.object({
 export async function saveApplicationFollowUp(_state: FormState, form: FormData): Promise<FormState> {
   const { user } = await requireSession();
   if (user.role === "INTERVIEWER") return { error: "Interviewers can view, but not edit application follow-ups." };
+
+  const revision = z.iso.datetime({ precision: 3 }).safeParse(form.get("revision"));
+  if (!revision.success) return { error: "Reload the follow-up before making changes.", refreshNeeded: true };
+  const expected = new Date(revision.data);
 
   const parsed = fields.safeParse({
     applicationId: form.get("applicationId"),
@@ -46,16 +50,22 @@ export async function saveApplicationFollowUp(_state: FormState, form: FormData)
   const result = await prisma.application.updateMany({
     where: {
       id: applicationId,
+      updatedAt: expected,
       status: { in: ACTIVE_FOLLOW_UP_STATUSES },
       ...(scopes.length ? { profile: { AND: scopes } } : {}),
     },
     data: {
+      // Advance the revision even for two writes within the same millisecond.
+      updatedAt: new Date(Math.max(Date.now(), expected.getTime() + 1)),
       followUpDueOn: clear ? null : date,
       followUpNote: clear ? null : note,
       followUpOwnerId: clear ? null : ownerId,
     },
   });
-  if (!result.count) return { error: "This application or owner is no longer available for follow-up." };
+  if (!result.count) return {
+    error: "This follow-up changed or its application or owner is no longer available. Copy any unsaved text, then reload to review the latest.",
+    refreshNeeded: true,
+  };
   revalidatePath("/follow-ups");
   return { saved: true };
 }

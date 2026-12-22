@@ -99,6 +99,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Se
             {data.applications.items.length === 0 && <Empty>No applications on this page.</Empty>}
             {data.applications.items.map((row) => {
               const due = row.followUpDueOn?.toISOString().slice(0, 10) ?? "";
+              const revision = row.updatedAt.toISOString();
               const owner = due ? row.followUpOwner : row.owner;
               const appOwnerId = row.owner?.id;
               const preferredId = due ? row.followUpOwner?.id : appOwnerId;
@@ -118,8 +119,8 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Se
                   </p>
                   {row.followUpNote && <p className="mt-1 break-words text-sm text-slate-800">{row.followUpNote}</p>}
                   {row.eligibleOwners.length > 0 && <FollowUpForm
-                    key={JSON.stringify([row.id, due, row.followUpNote, formOwnerId])}
-                    applicationId={row.id} dueOn={due} note={row.followUpNote ?? ""}
+                    key={JSON.stringify([row.id, revision, formOwnerId])}
+                    applicationId={row.id} revision={revision} dueOn={due} note={row.followUpNote ?? ""}
                     ownerId={formOwnerId} owners={row.eligibleOwners}
                   />}
                 </Card>

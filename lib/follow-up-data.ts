@@ -15,6 +15,7 @@ const applicationSelect = {
   company: true,
   jobTitle: true,
   status: true,
+  updatedAt: true,
   followUpDueOn: true,
   followUpNote: true,
   owner: { select: personSummary },
