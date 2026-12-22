@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { claimResumeForProfile, validNewResumeUrl } from "@/lib/file-storage";
 import { withBookingTransaction } from "@/lib/booking-transaction";
 import { requireSession, assertCanAccessProfile } from "@/lib/auth-helpers";
 import {
@@ -48,13 +49,7 @@ const bookSchema = z.object({
       resumeFileUrl: z
         .string()
         .min(1, "Resume is required")
-        .refine(
-          (v) =>
-            v.startsWith("/files/") ||
-            v.startsWith("/uploads/resumes/") ||
-            /^https?:\/\//i.test(v),
-          "Upload a resume or provide a resume URL",
-        ),
+        .refine(validNewResumeUrl, "Upload a resume or provide a resume URL"),
     })
     .optional(),
   startAt: z.string().datetime(),
@@ -231,6 +226,9 @@ export async function bookRound(input: BookRoundInput): Promise<BookRoundResult>
 
       let processId = data.processId;
       if (!processId && data.newProcess) {
+        if (!await claimResumeForProfile(tx, data.newProcess.resumeFileUrl, session.user.id, data.profileId)) {
+          throw new Error("Choose an authorized resume file or upload it again.");
+        }
         const created = await tx.interviewProcess.create({
           data: {
             profileId: data.profileId,

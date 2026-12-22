@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 
 export const proxy = auth((req) => {
   const { pathname } = req.nextUrl;
-  const isLoggedIn = !!req.auth;
+  const isLoggedIn = !!req.auth?.user?.id;
   const isPublic = pathname.startsWith("/login");
 
   if (!isLoggedIn && !isPublic) {

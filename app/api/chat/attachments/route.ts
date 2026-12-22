@@ -2,9 +2,10 @@ import { after } from "next/server";
 import { auth } from "@/lib/auth";
 import { desktopPublicKey, sendChatDesktopPush } from "@/lib/chat-desktop";
 import { canUseMemberChat, chatIdSchema } from "@/lib/member-chat";
-import { canUploadChatAttachment, getPrivateChatAttachment, storeChatAttachment } from "@/lib/chat-attachments";
+import { chatAttachmentUploadTeam, getPrivateChatAttachment, storeChatAttachment } from "@/lib/chat-attachments";
 import { cleanChatAttachmentName, detectChatAttachmentType, MAX_CHAT_ATTACHMENT_BYTES } from "@/lib/chat-attachment-policy";
-import { readChatBytes } from "@/lib/chat-request";
+import { admitChatUpload, releaseChatUpload, CHAT_UPLOAD_READ_MS } from "@/lib/chat-upload-limits";
+import { readChatUploadBytes } from "@/lib/chat-request";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" };
 const json = (error: string, status: number) => Response.json({ error }, { status, headers });
@@ -39,26 +40,39 @@ export async function POST(request: Request) {
   const targetId = chatIdSchema.safeParse(groupId ?? peerId);
   if (!targetId.success || (groupId !== null && peerId !== null)) return json("Choose one conversation.", 400);
   const target = { kind: groupId === null ? "direct" as const : "group" as const, id: targetId.data };
-  if (!await canUploadChatAttachment(user.id, target)) return json("This conversation is unavailable.", 404);
-  const bytes = await readChatBytes(request, MAX_CHAT_ATTACHMENT_BYTES + 16 * 1024);
-  if (!bytes) return json("Attachments must be 5 MB or less.", 413);
-  let form: FormData;
-  try { form = await new Response(bytes, { headers: { "Content-Type": type } }).formData(); }
-  catch { return json("Could not read the file.", 400); }
-  const file = form.get("file");
-  if (Array.from(form.keys()).length !== 1 || typeof file === "string" || !file?.size) return json("Choose one attachment.", 400);
-  if (file.size > MAX_CHAT_ATTACHMENT_BYTES) return json("Attachments must be 5 MB or less.", 413);
-  const contents = new Uint8Array(await file.arrayBuffer());
-  const mimeType = detectChatAttachmentType(contents);
-  if (!mimeType) return json("Choose a PNG, JPEG, WebP or PDF file.", 415);
+  const limit = MAX_CHAT_ATTACHMENT_BYTES + 16 * 1024;
+  if (Number(request.headers.get("content-length")) > limit) return json("Attachments must be 5 MB or less.", 413);
+  let lease: string | null = null;
   try {
-    const result = await storeChatAttachment(user.id, target, cleanChatAttachmentName(file.name, mimeType), mimeType, contents);
+    const teamId = await chatAttachmentUploadTeam(user.id, target);
+    if (!teamId) return json("This conversation is unavailable.", 404);
+    lease = await admitChatUpload(user.id, teamId);
+    if (!lease) return Response.json({ error: "Too many attachments. Wait a minute and try again." }, {
+      status: 429, headers: { ...headers, "Retry-After": "60" },
+    });
+    const upload = await readChatUploadBytes(request, limit, CHAT_UPLOAD_READ_MS);
+    if (upload.status === "large") return json("Attachments must be 5 MB or less.", 413);
+    if (upload.status === "deadline") return json("The attachment took too long to upload. Try again.", 408);
+    if (upload.status !== "ok") return json("Could not read the file.", 400);
+    let form: FormData;
+    try { form = await new Response(upload.bytes, { headers: { "Content-Type": type } }).formData(); }
+    catch { return json("Could not read the file.", 400); }
+    const file = form.get("file");
+    if (Array.from(form.keys()).length !== 1 || typeof file === "string" || !file?.size) return json("Choose one attachment.", 400);
+    if (file.size > MAX_CHAT_ATTACHMENT_BYTES) return json("Attachments must be 5 MB or less.", 413);
+    const contents = new Uint8Array(await file.arrayBuffer());
+    const mimeType = detectChatAttachmentType(contents);
+    if (!mimeType) return json("Choose a PNG, JPEG, WebP or PDF file.", 415);
+
+    const result = await storeChatAttachment(user.id, target, cleanChatAttachmentName(file.name, mimeType), mimeType, contents, teamId);
     if (result.status === "unavailable") return json("This conversation is unavailable.", 404);
-    if (result.status === "limited") return json("Too many attachments. Wait a minute and try again.", 429);
+    if (result.status === "quota") return json("Attachment storage is full. Delete attachments you no longer need or contact your team admin.", 409);
     if (desktopPublicKey()) after(() => sendChatDesktopPush(result.message.id));
     return Response.json({ message: result.message }, { status: 201, headers });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") return json("The conversation changed. Please try again.", 409);
-    return json("Could not send this attachment.", 500);
+    return json("Could not send this attachment.", 503);
+  } finally {
+    if (lease) await releaseChatUpload(user.id, lease).catch(() => undefined);
   }
 }

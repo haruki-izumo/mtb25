@@ -77,6 +77,7 @@ export function SettingsForm({
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-slate-900">Password</h2>
+        <p className="mt-1 text-xs text-slate-600">Changing your password signs you out on all devices.</p>
         <form
           className="mt-3 space-y-3"
           onSubmit={(e) => {
@@ -90,8 +91,7 @@ export function SettingsForm({
                   currentPassword: String(fd.get("currentPassword")),
                   newPassword: String(fd.get("newPassword")),
                 });
-                setMessage("Password updated");
-                e.currentTarget.reset();
+                await signOut({ redirectTo: "/login" });
               } catch (err) {
                 setError(err instanceof Error ? err.message : "Failed");
               }

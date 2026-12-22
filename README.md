@@ -242,6 +242,31 @@ Windows preview's notification logic. Active conversations refresh about every
 three seconds, idle conversations about every eight, and hidden tabs pause.
 Typing signals expire after ten seconds and never include the draft text.
 
+### Security and rollout
+
+- Web sessions and Chrome extension sessions are tied to the immutable account
+  ID. Password resets and admin role changes invalidate older sessions. Version
+  zero keeps existing ID-bound sessions compatible; signing out of the
+  extension revokes the token it presents.
+- Both sign-in paths share the database-backed limit (10 per account in 10
+  minutes, with a deployment-wide fallback). Only set
+  `LOGIN_TRUSTED_CLIENT_IP_HEADER` if a trusted ingress strips and replaces
+  that header with a single verified IP; this enables a separate per-source
+  limit. Production requires a real secret for extension auth; prefer a
+  dedicated `EXTENSION_JWT_SECRET`.
+- Private files are authorized against the current linked record. Existing
+  links with a single defensible owner are backfilled; ambiguous or unlinked
+  files are kept in the database but are not served. Legacy on-disk uploads are
+  no longer read or deleted. Replaced files are not deleted by URL, so
+  retained bytes can be reviewed and cleaned up separately.
+- Team management uses the acting administrator’s team. Profiles and projects
+  still implement a single-organization workspace; do not share an installation
+  across unrelated organizations.
+- Chat uploads are admitted before the body is buffered and are subject to
+  100 MiB per uploader and 500 MiB per team. `/api/ready` checks database
+  availability; `/api/health` remains the inexpensive liveness endpoint.
+  No Render health-check setting is changed automatically.
+
 ### Follow-up queue
 
 Open **Follow-ups** to see due and overdue application steps, later follow-ups, upcoming booked interviews, and records missing a next step. Members see assigned profiles; designated interviewers can view, but not edit, their profiles' follow-up plans. Admins can view all profiles. To schedule a step, choose an eligible owner, write the action, and pick a calendar date. This is separate from application ownership and does not change bid totals. Marking a step done clears the plan; an open application returns to the missing-step list until another step is scheduled. Interview times and “today” use your account timezone. No messages or reminders are sent.

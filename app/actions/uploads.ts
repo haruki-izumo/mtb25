@@ -3,7 +3,7 @@
 import path from "path";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth-helpers";
-import { FILE_URL_PREFIX, saveStoredFile } from "@/lib/file-storage";
+import { saveStoredFile, validNewResumeUrl } from "@/lib/file-storage";
 import {
   extractTextFromPdfBuffer,
   isPdfJobDescriptionFile,
@@ -29,7 +29,8 @@ export async function uploadResumeFile(
   formData: FormData,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   try {
-    await requireSession();
+    const session = await requireSession();
+    if (session.user.role === "INTERVIEWER") return { ok: false, error: "Interviewers cannot upload resumes." };
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) {
       return { ok: false, error: "Choose a resume file" };
@@ -50,6 +51,7 @@ export async function uploadResumeFile(
       fileName: `${base}${ext}`,
       contentType: file.type || "application/pdf",
       data: Buffer.from(await file.arrayBuffer()),
+      scope: { kind: "pending", uploaderId: session.user.id },
     });
 
     return { ok: true, url };
@@ -74,13 +76,7 @@ export async function assertResumeUrl(url: string) {
   z
     .string()
     .min(1)
-    .refine(
-      (v) =>
-        v.startsWith(FILE_URL_PREFIX) ||
-        v.startsWith("/uploads/resumes/") ||
-        /^https?:\/\//i.test(v),
-      "Invalid resume URL",
-    )
+    .refine(validNewResumeUrl, "Invalid resume URL")
     .parse(url);
 }
 

@@ -1,6 +1,6 @@
-import type { Role } from "@prisma/client";
+import { Prisma, type Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { readStoredFileByUrl, saveStoredFile } from "@/lib/file-storage";
+import { readApplicationStoredFile, saveStoredFile } from "@/lib/file-storage";
 import {
   buildPromptText,
   extractJsonObject,
@@ -14,22 +14,19 @@ import {
 import { getPromptProfileForUser } from "@/lib/rb5/profile-adapter";
 import { chatCompletion } from "@/lib/rb5/gemini";
 
-async function savePdfBase64(fileName: string, base64: string) {
+async function savePdfBase64(db: Prisma.TransactionClient, applicationId: string, uploaderId: string, fileName: string, base64: string) {
   return saveStoredFile({
     fileName,
     contentType: "application/pdf",
     data: Buffer.from(base64, "base64"),
-  });
+    scope: { kind: "application", id: applicationId, uploaderId },
+  }, db);
 }
 
-export async function fileToBase64Payload(url: string | null | undefined) {
-  const stored = await readStoredFileByUrl(url);
+export async function fileToBase64Payload(url: string | null | undefined, applicationId: string, actor: { id: string; role: Role }) {
+  const stored = await readApplicationStoredFile(url, applicationId, actor);
   if (!stored) return null;
-  return {
-    name: stored.fileName,
-    type: stored.contentType,
-    file: stored.data.toString("base64"),
-  };
+  return { name: stored.fileName, type: stored.contentType, file: Buffer.from(stored.data).toString("base64") };
 }
 
 export async function composeResumePrompt(params: {
@@ -75,33 +72,30 @@ async function persistGeneration(params: {
   mode?: string;
   keyPreview?: string;
 }) {
-  const resumePdfUrl = await savePdfBase64(
-    params.resumeFile.name || "resume.pdf",
-    params.resumeFile.file,
-  );
-  const coverPdfUrl = await savePdfBase64(
-    params.coverFile.name || "cover_letter.pdf",
-    params.coverFile.file,
-  );
   const now = new Date();
-  const app = await prisma.application.create({
-    data: {
-      profileId: params.profileId,
-      ownerId: params.userId,
-      company: params.resultInfo.job_data.company_name || "Unknown",
-      jobTitle: params.resultInfo.job_data.job_title || "Unknown",
-      url: params.jd_url || null,
-      status: "APPLIED",
-      applied: true,
-      submitted: false,
-      appliedAt: now,
-      mode: params.mode || null,
-      resumeTemplate: params.resumeTemplate,
-      keyPreview: params.keyPreview || null,
-      resultInfo: params.resultInfo,
-      resumePdfUrl,
-      coverPdfUrl,
-    },
+  const app = await prisma.$transaction(async (tx) => {
+    const record = await tx.application.create({
+      data: {
+        profileId: params.profileId,
+        ownerId: params.userId,
+        company: params.resultInfo.job_data.company_name || "Unknown",
+        jobTitle: params.resultInfo.job_data.job_title || "Unknown",
+        url: params.jd_url || null,
+        status: "APPLIED",
+        applied: true,
+        submitted: false,
+        appliedAt: now,
+        mode: params.mode || null,
+        resumeTemplate: params.resumeTemplate,
+        keyPreview: params.keyPreview || null,
+        resultInfo: params.resultInfo,
+      },
+      select: { id: true },
+    });
+    const resumePdfUrl = await savePdfBase64(tx, record.id, params.userId, params.resumeFile.name || "resume.pdf", params.resumeFile.file);
+    const coverPdfUrl = await savePdfBase64(tx, record.id, params.userId, params.coverFile.name || "cover_letter.pdf", params.coverFile.file);
+    await tx.application.update({ where: { id: record.id }, data: { resumePdfUrl, coverPdfUrl } });
+    return record;
   });
 
   return {

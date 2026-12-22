@@ -1,3 +1,4 @@
+import { getTeamAdminScope } from "@/lib/team-admin-scope";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { profileAccessWhere } from "@/lib/access";
@@ -174,18 +175,22 @@ export async function getProfileDetail(
   };
 }
 
-export async function listInterviewers() {
+export async function listInterviewers(userId: string) {
+  const scope = await getTeamAdminScope(prisma, userId);
+  if (!scope?.canAssignProfiles) return [];
   return prisma.user.findMany({
-    where: { role: "INTERVIEWER" },
+    where: { role: "INTERVIEWER", teamId: scope.teamId },
     select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
   });
 }
 
 /** Members/admins who can be assigned to profiles. */
-export async function listAssignableMembers() {
+export async function listAssignableMembers(userId: string) {
+  const scope = await getTeamAdminScope(prisma, userId);
+  if (!scope?.canAssignProfiles) return [];
   return prisma.user.findMany({
-    where: { role: { in: ["ADMIN", "MEMBER"] } },
+    where: { role: { in: ["ADMIN", "MEMBER"] }, teamId: scope.teamId },
     select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
   });

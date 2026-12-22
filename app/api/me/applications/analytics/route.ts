@@ -1,3 +1,4 @@
+import { profileAccessWhere } from "@/lib/access";
 import { createRequire } from "module";
 import path from "path";
 import { prisma } from "@/lib/prisma";
@@ -28,12 +29,15 @@ export async function GET(req: Request) {
       query[k] = v;
     });
 
+    const requestedProfileId = query.profileId?.trim();
+    const filter = { ...profileAccessWhere(user.uid, user.role), ...(requestedProfileId ? { id: requestedProfileId } : {}) };
+    const profiles = await prisma.profile.findMany({ where: filter, select: { id: true, displayName: true, code: true } });
+    if (requestedProfileId && profiles.length === 0) return jsonError(new Error("Not found"), 404);
     const apps = await prisma.application.findMany({
-      where: user.role === "ADMIN" ? {} : { ownerId: user.uid },
+      where: { ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }), profile: filter },
       orderBy: { createdAt: "asc" },
-    });
-    const profiles = await prisma.profile.findMany({
-      select: { id: true, displayName: true, code: true },
+      select: { id: true, profileId: true, company: true, jobTitle: true, applied: true,
+        submitted: true, appliedAt: true, createdAt: true, ownerId: true },
     });
 
     const mapped = apps.map((a) => ({

@@ -21,7 +21,7 @@ import {
   type BookingDuration,
 } from "@/lib/availability";
 import { roundHasRatingAndFeedback } from "@/lib/rounds";
-import { deleteStoredFileByUrl } from "@/lib/file-storage";
+import { claimResumeForProfile } from "@/lib/file-storage";
 import { canEditProcess } from "@/lib/interview-permissions";
 import { validateJobDescriptionText } from "@/lib/job-description";
 import { getStatusesInGroup } from "@/lib/status";
@@ -225,7 +225,7 @@ async function saveProcessEdit(
 ): Promise<UpdateProcessDetailsResult> {
   const session = await requireSession();
   const result = await withBookingTransaction<
-    { ok: true; oldResume: string | null } | { ok: false; error: string }
+    UpdateProcessDetailsResult
   >(async (tx) => {
     const process = await tx.interviewProcess.findUnique({
       where: { id: processId },
@@ -288,25 +288,22 @@ async function saveProcessEdit(
       }
     }
 
-    // Everything above this point validates before any writes. Both writes use
-    // the same transaction, so an unexpected write failure also rolls back both.
+    if (details?.resumeFileUrl && details.resumeFileUrl !== process.resumeFileUrl &&
+      !await claimResumeForProfile(tx, details.resumeFileUrl, session.user.id, process.profileId)) {
+      return { ok: false, error: "Choose an authorized resume file or upload it again." };
+    }
+
+    // The file claim and interview writes share a transaction and roll back together.
     for (const { id, startAt, endAt } of changes) {
       await tx.round.update({ where: { id }, data: { startAt, endAt } });
     }
     if (details) {
       await tx.interviewProcess.update({ where: { id: process.id }, data: details });
     }
-    return { ok: true, oldResume: details && process.resumeFileUrl !== details.resumeFileUrl ? process.resumeFileUrl : null };
+    return { ok: true };
   });
 
   if (!result.ok) return result;
-  if (result.oldResume) {
-    try {
-      await deleteStoredFileByUrl(result.oldResume);
-    } catch {
-      /* best-effort; do not delete any file until the edit commits */
-    }
-  }
   revalidatePath("/interviews");
   revalidatePath("/meetings");
   revalidatePath("/availability");

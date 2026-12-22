@@ -74,6 +74,8 @@ enum ApiKeyMode {
 }
 
 model User {
+  chatUploadAdmission ChatUploadAdmission?
+  sessionVersion Int @default(0)
   chatConversationMutes ChatConversationMute[]
   chatTypingSent ChatTyping? @relation("TypingSender")
   chatTypingReceived ChatTyping[] @relation("TypingPeer")
@@ -548,6 +550,11 @@ model StoredFile {
   size        Int
   data        Bytes
   createdAt   DateTime @default(now())
+  scope       String   @default("legacy")
+  scopeId     String?
+  uploaderId  String?
+
+  @@index([scope, scopeId])
 }
 
 model ChatMessage {
@@ -712,6 +719,8 @@ model ChatAttachment {
   sizeBytes Int
   contents Bytes
   message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  storageTeamId String?
+  @@index([storageTeamId])
 }
 
 model ChatConversationMute {
@@ -736,4 +745,27 @@ model ChatTyping {
   peer User? @relation("TypingPeer", fields: [peerId], references: [id], onDelete: Cascade)
   group ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   @@index([groupId, expiresAt])
+}
+
+model LoginThrottle {
+  key String @id
+  attempts Int
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+model RevokedExtensionToken {
+  digest String @id
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model ChatUploadAdmission {
+  userId String @id
+  teamId String
+  windowStartedAt DateTime
+  attempts Int
+  leaseToken String?
+  leaseUntil DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([teamId, leaseUntil])
 }

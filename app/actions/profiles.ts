@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { assertProfileAssignmentEnabled, assignableProfileInTeam, requireTeamAdminScope, serializableTeamWrite } from "@/lib/team-admin-scope";
 import { prisma } from "@/lib/prisma";
-import { deleteStoredFileByUrl } from "@/lib/file-storage";
 import {
   requireSession,
   requireRole,
@@ -58,13 +58,13 @@ const updateProfileSchema = profileFieldsSchema.extend({
   id: z.string().min(1),
 });
 
-async function validateInterviewerAndMembers(input: {
+async function validateInterviewerAndMembers(db: Prisma.TransactionClient, teamId: string | null, input: {
   interviewerId?: string | null;
   assignedMemberIds?: string[];
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   if (input.interviewerId) {
-    const interviewer = await prisma.user.findFirst({
-      where: { id: input.interviewerId, role: "INTERVIEWER" },
+    const interviewer = await db.user.findFirst({
+      where: { id: input.interviewerId, role: "INTERVIEWER", teamId },
       select: { id: true },
     });
     if (!interviewer) {
@@ -74,8 +74,9 @@ async function validateInterviewerAndMembers(input: {
 
   const memberIds = input.assignedMemberIds ?? [];
   if (memberIds.length) {
-    const members = await prisma.user.findMany({
+    const members = await db.user.findMany({
       where: {
+        teamId,
         id: { in: memberIds },
         role: { in: ["ADMIN", "MEMBER"] },
       },
@@ -100,14 +101,6 @@ function splitFullName(fullName: string) {
 function emptyToNull(value: string | undefined) {
   const v = value?.trim();
   return v ? v : null;
-}
-
-async function tryRemoveLocalUpload(url: string | null | undefined) {
-  try {
-    await deleteStoredFileByUrl(url);
-  } catch {
-    /* best-effort — missing file is fine */
-  }
 }
 
 export async function toggleProfileStar(profileId: string) {
@@ -201,37 +194,40 @@ export async function createProfile(
   input: z.infer<typeof createProfileSchema>,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   try {
-    await requireRole(["ADMIN"]);
+    const session = await requireRole(["ADMIN"]);
     const parsed = createProfileSchema.parse(input);
     const { firstName, lastName } = splitFullName(parsed.fullName);
 
-    const related = await validateInterviewerAndMembers(parsed);
-    if (!related.ok) return related;
+    const profile = await prisma.$transaction(async (tx) => {
+      const scope = await requireTeamAdminScope(tx, session.user.id);
+      assertProfileAssignmentEnabled(scope);
+      const related = await validateInterviewerAndMembers(tx, scope.teamId, parsed);
+      if (!related.ok) throw new Error(related.error);
+      const memberIds = parsed.assignedMemberIds ?? [];
 
-    const memberIds = parsed.assignedMemberIds ?? [];
-
-    const profile = await prisma.profile.create({
-      data: {
-        code: parsed.code.toUpperCase(),
-        displayName: parsed.displayName,
-        fullName: parsed.fullName,
-        firstName: firstName || null,
-        lastName: lastName || null,
-        email: parsed.email.toLowerCase(),
-        phone: emptyToNull(parsed.phone),
-        location: emptyToNull(parsed.location),
-        zipCode: emptyToNull(parsed.zipCode),
-        country: parsed.country,
-        timezone: parsed.timezone,
-        linkedinUrl: emptyToNull(parsed.linkedinUrl),
-        githubUrl: emptyToNull(parsed.githubUrl),
-        interviewerId: parsed.interviewerId || null,
-        assignedMembers: memberIds.length
-          ? { connect: memberIds.map((id) => ({ id })) }
-          : undefined,
-      },
-      select: { id: true },
-    });
+      return tx.profile.create({
+        data: {
+          code: parsed.code.toUpperCase(),
+          displayName: parsed.displayName,
+          fullName: parsed.fullName,
+          firstName: firstName || null,
+          lastName: lastName || null,
+          email: parsed.email.toLowerCase(),
+          phone: emptyToNull(parsed.phone),
+          location: emptyToNull(parsed.location),
+          zipCode: emptyToNull(parsed.zipCode),
+          country: parsed.country,
+          timezone: parsed.timezone,
+          linkedinUrl: emptyToNull(parsed.linkedinUrl),
+          githubUrl: emptyToNull(parsed.githubUrl),
+          interviewerId: parsed.interviewerId || null,
+          assignedMembers: memberIds.length
+            ? { connect: memberIds.map((id) => ({ id })) }
+            : undefined,
+        },
+        select: { id: true },
+      });
+    }, serializableTeamWrite);
 
     revalidatePath("/profiles");
     revalidatePath("/availability");
@@ -266,41 +262,40 @@ export async function updateProfile(
   input: z.infer<typeof updateProfileSchema>,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   try {
-    await requireRole(["ADMIN"]);
+    const session = await requireRole(["ADMIN"]);
     const parsed = updateProfileSchema.parse(input);
     const { firstName, lastName } = splitFullName(parsed.fullName);
 
-    const existing = await prisma.profile.findUnique({
-      where: { id: parsed.id },
-      select: { id: true },
-    });
-    if (!existing) return { ok: false, error: "Profile not found" };
+    await prisma.$transaction(async (tx) => {
+      const scope = await requireTeamAdminScope(tx, session.user.id);
+      assertProfileAssignmentEnabled(scope);
+      const existing = await tx.profile.findFirst({ where: { id: parsed.id, ...assignableProfileInTeam(scope.teamId) }, select: { id: true } });
+      if (!existing) throw new Error("Profile not found");
+      const related = await validateInterviewerAndMembers(tx, scope.teamId, parsed);
+      if (!related.ok) throw new Error(related.error);
+      const memberIds = parsed.assignedMemberIds ?? [];
 
-    const related = await validateInterviewerAndMembers(parsed);
-    if (!related.ok) return related;
-
-    const memberIds = parsed.assignedMemberIds ?? [];
-
-    await prisma.profile.update({
-      where: { id: parsed.id },
-      data: {
-        code: parsed.code.toUpperCase(),
-        displayName: parsed.displayName,
-        fullName: parsed.fullName,
-        firstName: firstName || null,
-        lastName: lastName || null,
-        email: parsed.email.toLowerCase(),
-        phone: emptyToNull(parsed.phone),
-        location: emptyToNull(parsed.location),
-        zipCode: emptyToNull(parsed.zipCode),
-        country: parsed.country,
-        timezone: parsed.timezone,
-        linkedinUrl: emptyToNull(parsed.linkedinUrl),
-        githubUrl: emptyToNull(parsed.githubUrl),
-        interviewerId: parsed.interviewerId || null,
-        assignedMembers: { set: memberIds.map((id) => ({ id })) },
-      },
-    });
+      await tx.profile.update({
+        where: { id: parsed.id },
+        data: {
+          code: parsed.code.toUpperCase(),
+          displayName: parsed.displayName,
+          fullName: parsed.fullName,
+          firstName: firstName || null,
+          lastName: lastName || null,
+          email: parsed.email.toLowerCase(),
+          phone: emptyToNull(parsed.phone),
+          location: emptyToNull(parsed.location),
+          zipCode: emptyToNull(parsed.zipCode),
+          country: parsed.country,
+          timezone: parsed.timezone,
+          linkedinUrl: emptyToNull(parsed.linkedinUrl),
+          githubUrl: emptyToNull(parsed.githubUrl),
+          interviewerId: parsed.interviewerId || null,
+          assignedMembers: { set: memberIds.map((id) => ({ id })) },
+        },
+      });
+    }, serializableTeamWrite);
 
     revalidatePath("/profiles");
     revalidatePath("/availability");
@@ -335,33 +330,15 @@ export async function deleteProfile(
   profileId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await requireRole(["ADMIN"]);
+    const session = await requireRole(["ADMIN"]);
     z.string().min(1).parse(profileId);
-
-    const profile = await prisma.profile.findUnique({
-      where: { id: profileId },
-      select: {
-        id: true,
-        resumeFileUrl: true,
-        displayName: true,
-        processes: { select: { resumeFileUrl: true } },
-        applications: {
-          select: { resumePdfUrl: true, coverPdfUrl: true },
-        },
-      },
-    });
-    if (!profile) return { ok: false, error: "Profile not found" };
-
-    await prisma.profile.delete({ where: { id: profileId } });
-
-    await tryRemoveLocalUpload(profile.resumeFileUrl);
-    for (const process of profile.processes) {
-      await tryRemoveLocalUpload(process.resumeFileUrl);
-    }
-    for (const app of profile.applications) {
-      await tryRemoveLocalUpload(app.resumePdfUrl);
-      await tryRemoveLocalUpload(app.coverPdfUrl);
-    }
+    await prisma.$transaction(async (tx) => {
+      const scope = await requireTeamAdminScope(tx, session.user.id);
+      assertProfileAssignmentEnabled(scope);
+      const changed = await tx.profile.deleteMany({ where: { id: profileId, ...assignableProfileInTeam(scope.teamId) } });
+      if (!changed.count) throw new Error("Profile not found");
+    }, serializableTeamWrite);
+    // Detached files are no longer readable. Never delete using a URL.
 
     revalidatePath("/profiles");
     revalidatePath("/interviews");
@@ -841,7 +818,7 @@ export async function setProfileInterviewer(input: {
   interviewerId: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await requireRole(["ADMIN"]);
+    const session = await requireRole(["ADMIN"]);
     const parsed = z
       .object({
         profileId: z.string().min(1),
@@ -849,20 +826,15 @@ export async function setProfileInterviewer(input: {
       })
       .parse(input);
 
-    if (parsed.interviewerId) {
-      const interviewer = await prisma.user.findFirst({
-        where: { id: parsed.interviewerId, role: "INTERVIEWER" },
-        select: { id: true },
-      });
-      if (!interviewer) {
-        return { ok: false, error: "Selected user is not an interviewer" };
-      }
-    }
-
-    await prisma.profile.update({
-      where: { id: parsed.profileId },
-      data: { interviewerId: parsed.interviewerId },
-    });
+    await prisma.$transaction(async (tx) => {
+      const scope = await requireTeamAdminScope(tx, session.user.id);
+      assertProfileAssignmentEnabled(scope);
+      const existing = await tx.profile.findFirst({ where: { id: parsed.profileId, ...assignableProfileInTeam(scope.teamId) }, select: { id: true } });
+      if (!existing) throw new Error("Profile not found");
+      const related = await validateInterviewerAndMembers(tx, scope.teamId, parsed);
+      if (!related.ok) throw new Error(related.error);
+      await tx.profile.update({ where: { id: parsed.profileId }, data: { interviewerId: parsed.interviewerId } });
+    }, serializableTeamWrite);
 
     revalidatePath("/profiles");
     revalidatePath("/interviews");

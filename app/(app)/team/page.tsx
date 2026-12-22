@@ -8,7 +8,7 @@ export default async function TeamPage() {
   const session = await requireSession();
   if (session.user.role === "INTERVIEWER") redirect("/");
 
-  const data = await getTeamPageData(session.user.id, session.user.role);
+  const data = await getTeamPageData(session.user.id);
 
   return (
     <AppShell
@@ -25,7 +25,8 @@ export default async function TeamPage() {
         teamName={data.teamName}
         members={data.members}
         allProfiles={data.allProfiles}
-        isAdmin={session.user.role === "ADMIN"}
+        isAdmin={data.isAdmin}
+        canAssignProfiles={data.canAssignProfiles}
         currentUserId={session.user.id}
       />
     </AppShell>

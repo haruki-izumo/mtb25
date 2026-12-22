@@ -20,6 +20,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
+    sessionVersion?: number;
     id?: string;
     role?: Role;
     avatarColor?: string;

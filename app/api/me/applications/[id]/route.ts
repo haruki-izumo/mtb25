@@ -1,3 +1,4 @@
+import { profileAccessWhere } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
 import { requireExtensionUser } from "@/lib/rb5/auth-jwt";
 import { fileToBase64Payload } from "@/lib/rb5/generate";
@@ -14,17 +15,19 @@ export async function GET(
   try {
     const user = await requireExtensionUser(req);
     const { id } = await ctx.params;
+    const profile = profileAccessWhere(user.uid, user.role);
     const app = await prisma.application.findFirst({
       where: {
         id,
         ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }),
+        ...(profile ? { profile } : {}),
       },
     });
     if (!app) {
       return jsonError(Object.assign(new Error("Not found"), { status: 404 }));
     }
-    const resume = await fileToBase64Payload(app.resumePdfUrl);
-    const cover = await fileToBase64Payload(app.coverPdfUrl);
+    const resume = await fileToBase64Payload(app.resumePdfUrl, app.id, { id: user.uid, role: user.role });
+    const cover = await fileToBase64Payload(app.coverPdfUrl, app.id, { id: user.uid, role: user.role });
     const resultInfo = (app.resultInfo || {}) as {
       resume?: unknown;
       cover_letter?: string;
@@ -57,24 +60,26 @@ export async function PATCH(
   try {
     const user = await requireExtensionUser(req);
     const { id } = await ctx.params;
+    const profile = profileAccessWhere(user.uid, user.role);
     const body = (await req.json()) as { company?: string; role?: string };
     const app = await prisma.application.findFirst({
       where: {
         id,
         ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }),
+        ...(profile ? { profile } : {}),
       },
     });
     if (!app) {
       return jsonError(Object.assign(new Error("Not found"), { status: 404 }));
     }
-    await prisma.application.update({
-      where: { id },
+    const result = await prisma.application.updateMany({
+      where: { id, ...(user.role === "ADMIN" ? {} : { ownerId: user.uid }), ...(profile ? { profile } : {}) },
       data: {
         ...(body.company != null ? { company: String(body.company) } : {}),
         ...(body.role != null ? { jobTitle: String(body.role) } : {}),
       },
     });
-    return jsonOk({ ok: true });
+    return result.count === 1 ? jsonOk({ ok: true }) : jsonError(new Error("Not found"), 404);
   } catch (err) {
     return jsonError(err, 401);
   }

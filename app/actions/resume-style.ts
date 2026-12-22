@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { assertCanAccessProfile, requireSession } from "@/lib/auth-helpers";
-import { deleteStoredFileByUrl, saveStoredFile } from "@/lib/file-storage";
+import { saveStoredFile } from "@/lib/file-storage";
 import { buildResumePdf, RESUME_TEMPLATES } from "@/lib/rb5/pdf";
 import { getPromptProfileForUser } from "@/lib/rb5/profile-adapter";
 
@@ -54,22 +54,22 @@ export async function generateProfileResume(input: {
       },
       template.id,
     );
-    url = await saveStoredFile({
-      fileName: `${db.fullName} Resume.pdf`,
-      contentType: "application/pdf",
-      data: Buffer.from(pdf.file, "base64"),
-    });
-    await prisma.profile.update({
-      where: { id: profileId },
-      data: { resumeFileUrl: url, resumeTemplateId: template.id },
-    });
+    url = await prisma.$transaction(async (tx) => {
+      await assertCanAccessProfile(session.user.id, session.user.role, profileId, tx);
+      const next = await saveStoredFile({
+        fileName: `${db.fullName} Resume.pdf`,
+        contentType: "application/pdf",
+        data: Buffer.from(pdf.file, "base64"),
+        scope: { kind: "profile", id: profileId, uploaderId: session.user.id },
+      }, tx);
+      await tx.profile.update({ where: { id: profileId }, data: { resumeFileUrl: next, resumeTemplateId: template.id } });
+      return next;
+    }, { isolationLevel: "Serializable" });
   } catch (err) {
     console.error("generateProfileResume failed", err);
     return { ok: false, error: "Could not generate the resume" };
   }
 
-  // The previous resume is replaced, not kept.
-  await deleteStoredFileByUrl(db.resumeFileUrl).catch(() => {});
   revalidatePath("/profiles");
   revalidatePath("/settings");
   return { ok: true, url };
