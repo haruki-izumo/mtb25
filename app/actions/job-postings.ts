@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { EMPTY_JOB_METADATA } from "@/lib/job-posting-discovery";
-import { normalizeJobPostingUrl, parseJobPostingForm, parseJobPostingId } from "@/lib/job-posting-rules";
+import { normalizeJobPostingUrl, visibleImportedJobs, parseJobPostingForm, parseJobPostingId } from "@/lib/job-posting-rules";
 
 type FormState = { error?: string; notice?: string; submission?: number };
 
@@ -42,7 +42,7 @@ export async function saveJobPosting(id: string | null, previous: FormState, for
 async function importedPostingSnapshot(id: string) {
   if (!parseJobPostingId(id)) return null;
   const posting = await prisma.importedJobPosting.findUnique({
-    where: { id },
+    where: { id, ...visibleImportedJobs() },
     select: { title: true, company: true, location: true, sourceUrl: true, description: true, fullDescription: true, regions: true,
       jobTypes: true, salaryMin: true, salaryMax: true, salaryAmount: true, salaryCurrency: true, salaryPeriod: true },
   });

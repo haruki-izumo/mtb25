@@ -1,6 +1,5 @@
 import { auth } from "@/lib/auth";
-import { JOB_POSTING_FEED_SOURCE, parseJobPostingId } from "@/lib/job-posting-rules";
-import { jobPostingFeedTimes } from "@/lib/job-posting-sync";
+import { parseJobPostingId, visibleImportedJobs } from "@/lib/job-posting-rules";
 import { prisma } from "@/lib/prisma";
 
 function respond(body: object, status = 200) {
@@ -20,7 +19,7 @@ export async function GET(request: Request) {
   const row = type === "saved"
     ? await prisma.savedJobPosting.findFirst({ where: { ownerId: viewer, id }, select })
     : await prisma.importedJobPosting.findFirst({
-      where: { id, source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { gte: jobPostingFeedTimes().freshSince } },
+      where: { id, ...visibleImportedJobs() },
       select,
     });
   if (!row) return respond({ error: "This job is no longer available here." }, 404);

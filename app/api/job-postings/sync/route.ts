@@ -14,7 +14,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    return Response.json(await syncJobPostings());
+    const result = await syncJobPostings();
+    return Response.json(result, { status: result.sources.every(({ status }) => status === "failed" || status === "skipped") &&
+      result.sources.some(({ status }) => status === "failed") ? 502 : 200 });
   } catch {
     // Don't log imported contents, bearer tokens, or provider response bodies.
     console.error("[job-posting-sync] Could not refresh the job posting feed.");

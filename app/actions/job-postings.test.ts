@@ -75,7 +75,7 @@ describe("job posting actions", () => {
       location: "Europe", description: "Design a website", regions: ["EU"] };
     findUnique.mockResolvedValue(source);
     await expect(saveImportedJobPosting("importedjob")).resolves.toHaveProperty("notice");
-    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "importedjob" } }));
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "importedjob", remoteVerified: true }) }));
     expect(create).toHaveBeenCalledWith({ data: { ...source, ownerId: "viewer" } });
   });
 

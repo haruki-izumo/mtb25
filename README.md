@@ -226,8 +226,11 @@ Open **Follow-ups** to see due and overdue application steps, later follow-ups, 
 ### Job Postings
 
 Open **Jobs** while signed in. The shared feed imports recent remote listings from
-Jobicy and filters them by United States, European Union, or Philippines. Region
-tags are discovery filters; check each original listing for country eligibility.
+Jobicy, Himalayas, and Remote OK. It excludes explicitly hybrid/on-site
+roles, known expirations, and unclear location matches. Regional coverage is the
+United States, European Union, and Philippines (plus worldwide jobs); “APAC”
+alone is not treated as Philippines eligibility. Employers may have country,
+timezone, or work-authorisation restrictions; verify the original posting.
 Save a listing or paste a posting into **My saved jobs**. Saved jobs are private
 to their owner and don't count as applications. Use **Mark as applied** on any
 listing to track it privately. Marking a feed listing also saves a copy;
@@ -243,12 +246,17 @@ amount). No currencies or pay periods are converted. New saved copies keep the
 source's pay and type details; older/manual copies may not have them.
 
 Open a job card for its description and original posting link. The dialog
-loads the full plain-text description on demand when Jobicy provides it,
+loads the full plain-text description on demand when the source provides it,
 otherwise it shows the available summary. Saved jobs retain their private
 snapshot; existing copies may contain only a summary.
 
 A signed-in visit can refresh stale feed data in the background. The database
-allows at most one sync attempt per hour across app instances. Old feed entries
+allows one sync attempt per source per hour across app instances. Jobicy
+follows its public seven-day cursor; Himalayas covers the latest seven days using a newest-first scan and
+a resumable backfill; Remote OK provides a rolling public snapshot. Each import is time- and page-bounded, so results can
+fill in over successive visits. The sources are independent: a failed board
+does not block the others. The optional server-only `HIMALAYAS_API_KEY` raises
+that board’s request limits; no key is required to start. Old feed entries
 age out after seven days without being seen; absence does not prove a listing
 closed. Privately saved copies are not removed. To refresh even on days nobody
 visits the page, configure a scheduler to send a `POST /api/job-postings/sync`

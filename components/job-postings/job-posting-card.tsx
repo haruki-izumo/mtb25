@@ -12,6 +12,7 @@ type Card = {
   location: string;
   summary: string;
   sourceUrl: string | null;
+  source?: string;
   regions: string[];
   types: string[];
   compensation: string;
@@ -56,7 +57,7 @@ function FullDescription({ id, type, summary }: Pick<Card, "id" | "type" | "summ
 }
 
 export function JobPostingCard({ data, actions, savedActions }: { data: Card; actions: ReactNode; savedActions?: ReactNode }) {
-  const { id, type, title, company, location, summary, sourceUrl, regions, types, compensation, date } = data;
+  const { id, type, title, company, location, summary, sourceUrl, regions, types, compensation, date, source } = data;
   return (
     <article aria-label={title} className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md [overflow-wrap:anywhere]">
       <Dialog>
@@ -78,6 +79,7 @@ export function JobPostingCard({ data, actions, savedActions }: { data: Card; ac
           </span>}
           <span className="flex flex-wrap gap-1.5 text-xs font-medium">
             {regions.map((region) => <span key={region} className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-950">{region}</span>)}
+            {source && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-800">{source}</span>}
             {types.map((kind) => <span key={kind} className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-800">{kind}</span>)}
           </span>
           {summary && <span className="line-clamp-2 text-sm leading-5 text-slate-600">{summary}</span>}
@@ -89,7 +91,7 @@ export function JobPostingCard({ data, actions, savedActions }: { data: Card; ac
         <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-b border-slate-200 p-5 pr-12">
             <DialogTitle className="break-words text-xl font-semibold leading-snug text-slate-950">{title}</DialogTitle>
-            <DialogDescription>{[company, location, compensation].filter(Boolean).join(" · ")}</DialogDescription>
+            <DialogDescription>{[company, location, compensation, source].filter(Boolean).join(" · ")}</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain break-words px-5 py-4">
             <FullDescription key={`${type}:${id}:${summary}`} id={id} type={type} summary={summary} />

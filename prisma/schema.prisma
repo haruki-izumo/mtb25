@@ -670,6 +670,8 @@ model ImportedJobPosting {
   fullDescription String?
   regions     JobPostingRegion[]
   publishedAt DateTime?
+  remoteVerified Boolean @default(false)
+  expiresAt   DateTime?
   lastSeenAt  DateTime
   createdAt   DateTime           @default(now())
   jobTypes       String[] @default([])
@@ -688,4 +690,6 @@ model JobPostingFeedSync {
   source        String    @id
   lastAttemptAt DateTime
   lastSuccessAt DateTime?
+  continuationCursor String?
+  lastPartial Boolean @default(false)
 }

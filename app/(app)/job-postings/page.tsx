@@ -8,9 +8,9 @@ import { JobAppliedControl, JobPostingForm, RemoveSavedPosting, SaveImportedPost
 import { formatJobSalary, jobDiscoveryConditions, jobDiscoveryParams, readJobDiscovery } from "@/lib/job-posting-discovery";
 import { requireRenderSession } from "@/lib/auth-helpers";
 import {
-  JOB_POSTING_FEED_SOURCE, JOB_POSTING_MARKETS, JOB_POSTING_PAGE_SIZE,
+  JOB_FEED_SOURCES, JOB_POSTING_MARKETS, JOB_POSTING_PAGE_SIZE,
   getJobPostingPagination, jobPostingsHref, normalizeJobPostingUrl, parseJobPostingMarket, parseJobPostingPage, parseJobPostingView,
-  type JobPostingMarket, type JobPostingView,
+  type JobPostingMarket, type JobPostingView, visibleImportedJobs,
 } from "@/lib/job-posting-rules";
 import { jobPostingFeedTimes, syncJobPostings } from "@/lib/job-posting-sync";
 import { prisma } from "@/lib/prisma";
@@ -34,13 +34,13 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
   const conditions = jobDiscoveryConditions(discovery, now);
   const regionWhere = region ? { regions: { has: region } } : {};
   const filterValues = [{ id: undefined, label: "All regions" }, ...JOB_POSTING_MARKETS];
-  const { freshSince, refreshBefore } = jobPostingFeedTimes(now);
+  const { refreshBefore } = jobPostingFeedTimes(now);
   const savedWhere = { ownerId: user.id, ...regionWhere, ...conditions.saved };
-  const importedWhere = { source: JOB_POSTING_FEED_SOURCE, lastSeenAt: { gte: freshSince }, ...regionWhere, ...conditions.imported };
+  const importedWhere = { ...visibleImportedJobs(now), ...regionWhere, ...conditions.imported };
   const [total, feed] = await Promise.all([
     view === "saved" ? prisma.savedJobPosting.count({ where: savedWhere })
       : prisma.importedJobPosting.count({ where: importedWhere }),
-    view === "feed" ? prisma.jobPostingFeedSync.findUnique({ where: { source: JOB_POSTING_FEED_SOURCE } }) : null,
+    view === "feed" ? prisma.jobPostingFeedSync.findMany({ where: { source: { in: JOB_FEED_SOURCES.map(({ name }) => name) } } }) : [],
   ]);
   const { page, totalPages, skip } = getJobPostingPagination(total, requestedPage);
   const cardFields = {
@@ -55,9 +55,11 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
     })
     : await prisma.importedJobPosting.findMany({
       where: importedWhere,
-      orderBy: conditions.importedOrder, select: { ...cardFields, publishedAt: true }, ...paging,
+      orderBy: conditions.importedOrder, select: { ...cardFields, publishedAt: true, source: true }, ...paging,
     });
-  if (view === "feed" && (!feed || feed.lastAttemptAt <= refreshBefore)) {
+  const bySource = new Map(feed.map((state) => [state.source, state]));
+  const hasImported = feed.some((state) => state.lastSuccessAt);
+  if (view === "feed" && JOB_FEED_SOURCES.some(({ name }) => (bySource.get(name)?.lastAttemptAt ?? new Date(0)) <= refreshBefore)) {
     after(async () => {
       try {
         await syncJobPostings();
@@ -80,7 +82,7 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
       <div className="mx-auto max-w-7xl space-y-5">
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold text-slate-950">Job Postings</h1>
-          <p className="text-sm text-slate-700">Find and save jobs in the United States, European Union, and Philippines. Applied status is private and does not submit or count an application.</p>
+          <p className="text-sm text-slate-700">Find fully remote jobs advertised for the United States, European Union, or Philippines. Applied status is private and does not submit or count an application.</p>
         </header>
         <nav className="flex flex-wrap gap-2" aria-label="Job posting views">
           <Link className={cn(filter, view === "feed" ? active : inactive)} aria-current={view === "feed" ? "page" : undefined} href={jobPostingsHref("feed", region, 1, jobDiscoveryParams({ ...discovery, applied: undefined }))} prefetch={false}>Job feed</Link>
@@ -93,13 +95,22 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
             <JobPostingForm suggestedRegion={region} />
           </details>
         ) : (
-          <p className="text-sm text-slate-700">
-            Remote job listings via <a href="https://jobicy.com" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-800 underline">Jobicy</a>.
-            {" "}{feed?.lastSuccessAt ? <>Last refreshed <time dateTime={feed.lastSuccessAt.toISOString()}>{feed.lastSuccessAt.toISOString().slice(0, 10)} UTC</time>.</> : "Waiting for the first successful import."}
-            {" "}Region labels come from the source; check the original posting for eligibility and availability.
-          </p>
+          <div className="space-y-2 text-sm text-slate-700">
+            <p>On-site and hybrid listings are excluded. Check the original posting for country and timezone restrictions.</p>
+            <ul aria-label="Job sources and refresh status" className="flex flex-wrap gap-x-4 gap-y-1">
+              {JOB_FEED_SOURCES.map(({ name, url }) => {
+                const state = bySource.get(name);
+                const date = state?.lastSuccessAt?.toISOString();
+                return <li key={name}>
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-800 underline">{name}</a>
+                  {" · "}{date ? <time dateTime={date}>{date.slice(0, 16).replace("T", " ")} UTC</time> : "Not imported yet"}
+                  {state?.lastPartial ? " (partial refresh)" : ""}
+                </li>;
+              })}
+            </ul>
+          </div>
         )}
-        {view === "feed" && !feed?.lastSuccessAt && <FirstJobFeedRefresh />}
+        {view === "feed" && !hasImported && <FirstJobFeedRefresh />}
         <nav className="flex flex-wrap gap-2" aria-label="Filter job postings by region">
           {filterValues.map(({ id, label }) =>
             <Link key={id ?? "all"} href={jobPostingsHref(view, id, 1, filterParams)} aria-current={region === id ? "page" : undefined}
@@ -121,7 +132,9 @@ export default async function JobPostingsPage({ searchParams }: { searchParams: 
               const date = "publishedAt" in posting ? posting.publishedAt : posting.createdAt;
               return <JobPostingCard key={posting.id} data={{
                 id: posting.id, type: view, title: posting.title, company: posting.company,
-                location: posting.location, summary: posting.description, sourceUrl,
+                location: posting.location, summary: posting.description,
+                source: "source" in posting ? posting.source : undefined,
+                sourceUrl: "source" in posting && sourceUrl ? posting.sourceUrl : sourceUrl,
                 regions: JOB_POSTING_MARKETS.filter(({ id }) => posting.regions.includes(id)).map(({ label }) => label),
                 types: posting.jobTypes, compensation: formatJobSalary(posting),
                 date: date?.toISOString() ?? null,
