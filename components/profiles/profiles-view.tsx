@@ -24,14 +24,13 @@ import {
 import type { MemberBidPlanSettings } from "@/lib/member-bid-plan-settings";
 import { DailyBidPlan } from "@/components/profiles/daily-bid-plan";
 import { CountrySelect } from "@/components/profiles/country-select";
+import { TimezoneSelect } from "@/components/ui/timezone-select";
 import {
   ResumeStylePicker,
   type ResumeTemplate,
 } from "@/components/profiles/resume-style-picker";
-import { countryFlag, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
+import { countryFlag, DEFAULT_TIMEZONE } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
-
-const PROFILE_TIMEZONES = TIMEZONE_OPTIONS;
 
 const PROFILE_COUNTRIES = [
   { code: "AU", label: "Australia" },
@@ -791,12 +790,6 @@ function ProfileFormDialog({
     initial?.assignedMemberIds ?? [],
   );
 
-  const timezoneOptions = PROFILE_TIMEZONES.includes(
-    timezone as (typeof PROFILE_TIMEZONES)[number],
-  )
-    ? PROFILE_TIMEZONES
-    : ([timezone, ...PROFILE_TIMEZONES] as const);
-
   function toggleMember(id: string) {
     setAssignedMemberIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -925,22 +918,12 @@ function ProfileFormDialog({
               countries={PROFILE_COUNTRIES}
             />
           </div>
-          <label className="block text-sm">
+          <div className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
               Timezone
             </span>
-            <select
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
-            >
-              {timezoneOptions.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
-          </label>
+            <TimezoneSelect value={timezone} onChange={setTimezone} />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

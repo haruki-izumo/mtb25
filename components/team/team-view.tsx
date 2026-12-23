@@ -10,7 +10,8 @@ import {
   updateMember,
 } from "@/app/actions/team";
 import { AVATAR_COLORS } from "@/lib/team";
-import { countryFlag, TIMEZONE_OPTIONS } from "@/lib/timezone";
+import { TimezoneSelect } from "@/components/ui/timezone-select";
+import { countryFlag } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import type { Role } from "@prisma/client";
 import { ROLE_LABELS } from "@/lib/roles";
@@ -395,22 +396,12 @@ function MemberFormDialog({
         </label>
 
         {(role === "INTERVIEWER" || initial?.timezone) && (
-          <label className="block text-sm">
+          <div className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">
               Timezone
             </span>
-            <select
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
-            >
-              {TIMEZONE_OPTIONS.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
-          </label>
+            <TimezoneSelect value={timezone} onChange={setTimezone} />
+          </div>
         )}
 
         <div>

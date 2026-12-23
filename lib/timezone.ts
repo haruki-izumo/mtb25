@@ -1,17 +1,10 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { ALL_TIMEZONES } from "@/lib/timezone-list";
 
 export const DEFAULT_TIMEZONE = "America/New_York";
 
-/** Timezone choices shared by Settings, My Team and Profiles. */
-export const TIMEZONE_OPTIONS = [
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Toronto",
-  "Europe/London",
-  "UTC",
-] as const;
+/** Timezone choices shared by Settings, My Team and Profiles: every IANA zone. */
+export const TIMEZONE_OPTIONS = ALL_TIMEZONES;
 
 const LABEL_OVERRIDES: Record<string, string> = {
   "America/New_York": "Eastern",

@@ -4,9 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { changePassword, updateTimezone } from "@/app/actions/settings";
 import { signOut } from "next-auth/react";
 import { disconnectDesktopOnSignOut } from "@/components/chat/desktop-chat-controls";
-import { TIMEZONE_OPTIONS } from "@/lib/timezone";
-
-const TIMEZONES: readonly string[] = TIMEZONE_OPTIONS;
+import { TimezoneSelect } from "@/components/ui/timezone-select";
 
 export function SettingsForm({
   email,
@@ -40,17 +38,7 @@ export function SettingsForm({
           Applications.
         </p>
         <div className="mt-3 flex gap-2">
-          <select
-            value={tz}
-            onChange={(e) => setTz(e.target.value)}
-            className="h-10 flex-1 rounded-xl border border-slate-200 px-3 text-sm"
-          >
-            {(TIMEZONES.includes(tz) ? TIMEZONES : [tz, ...TIMEZONES]).map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <TimezoneSelect value={tz} onChange={setTz} className="min-w-0 flex-1" />
           <button
             type="button"
             disabled={pending}
